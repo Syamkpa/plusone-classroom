@@ -71,7 +71,7 @@ The teachers can teach from the actual NCERT Class XI textbooks: Physics Parts 1
   - **Mac:** System Settings → Accessibility → Spoken Content → System voice → Manage voices → English (India)
 
 ## 7. ElevenLabs voices (custom teacher voices)
-Any teacher can use a custom ElevenLabs voice instead of the device voice. The Computer Science teacher (Ms. Dhivya Ramesh) is meant to use "Voice 1.4 – bright and confident South Indian".
+Any teacher can use a custom ElevenLabs voice instead of the device voice. The Computer Science teacher (Ms. Dhivya Ramesh) uses "Voice 1.4 – bright and confident South Indian" (voice ID `bJwjNuZsEhetRwTw9H4u`, already built in). On each device you only need to enter the ElevenLabs API key.
 1. In ElevenLabs, make sure the voice is saved in **My Voices**. A Voice Design preview must be saved before it gets a voice ID.
 2. Copy the **voice ID** (My Voices → ⋯ → Copy voice ID) and create an **API key** (Developers → API keys).
 3. In the portal: **Settings ⚙︎ → ElevenLabs voices**. Paste the API key, paste the voice ID next to the teacher, tap **Save**, then tap ▶ to hear it.
