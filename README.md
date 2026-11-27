@@ -33,6 +33,11 @@ The whole portal is one file, `index.html`. It runs on GitHub Pages with no serv
 
 ---
 
+## Sign in with Google (recommended)
+With the **classroom server** set up, nobody is asked for API keys. Sandra just signs in with her Gmail on any device, and her learning record and the textbooks follow her everywhere. Only Gmail addresses you approve can get in. See **[server/README.md](server/README.md)** for the one-time setup (Google Cloud + Cloudflare, both free).
+
+Until `CONFIG.apiBase` and `CONFIG.googleClientId` are filled in, the portal keeps working the old way (API key and books entered on each device), described below.
+
 ## 1. Get a Claude API key
 1. Go to **console.anthropic.com** and sign in.
 2. Add billing credit (API usage is billed separately from a Claude subscription).

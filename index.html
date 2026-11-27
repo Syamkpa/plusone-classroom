@@ -99,6 +99,19 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
   </div>
 </div>
 
+<!-- ===================== GOOGLE SIGN-IN (server mode) ===================== -->
+<div id="login" class="screen">
+  <header><h1>Plus One Classroom</h1></header>
+  <div class="wrap">
+    <div class="panel" style="text-align:center">
+      <h2>Welcome to your classroom</h2>
+      <p>Sign in with your Google account to start your class.</p>
+      <div id="gbtn" style="display:flex;justify-content:center;margin:16px 0"></div>
+      <p id="loginMsg" class="info"></p>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== HOME ===================== -->
 <div id="home" class="screen">
   <header><h1 id="schoolName">Plus One Classroom</h1><button id="openProgress" title="Learning record">📒</button><button id="openSettings">⚙︎</button></header>
@@ -114,6 +127,11 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
 <div id="settings" class="screen">
   <header><h1>Settings</h1><button id="closeSettings">✕</button></header>
   <div class="wrap">
+    <div class="panel" id="accountPanel" style="display:none">
+      <h2>Account</h2>
+      <p id="accountText"></p>
+      <button id="signOutBtn" class="ghost">Sign out</button>
+    </div>
     <div class="panel">
       <h2>Student name</h2>
       <p>All teachers greet the student by this name.</p>
@@ -132,7 +150,7 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
     </div>
     <div class="panel">
       <h2>ElevenLabs voices (optional)</h2>
-      <p>Give a teacher a custom ElevenLabs voice. Paste your ElevenLabs API key and the teacher's voice ID (ElevenLabs → My Voices → ⋯ → Copy voice ID). Teachers without a voice ID use the device's Indian English voice.</p>
+      <p id="elevenText">Give a teacher a custom ElevenLabs voice. Paste your ElevenLabs API key and the teacher's voice ID (ElevenLabs → My Voices → ⋯ → Copy voice ID). Teachers without a voice ID use the device's Indian English voice.</p>
       <input id="elevenKey" type="password" placeholder="ElevenLabs API key" autocomplete="off">
       <div id="elevenRows"></div>
       <div class="row"><button id="saveEleven">Save ElevenLabs settings</button></div>
@@ -140,10 +158,11 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
     <div class="panel">
       <h2>NCERT textbooks</h2>
       <p id="bookStatus">No textbooks loaded.</p>
-      <p>Load the book pack file (plusone-ncert-books.json) once on each device. Teachers then teach from the actual chapter text. The books stay on this device and are only sent to Claude during a class.</p>
+      <p id="bookHelp">Load the book pack file (plusone-ncert-books.json) once on each device. Teachers then teach from the actual chapter text. The books stay on this device and are only sent to Claude during a class.</p>
       <div class="row">
         <button id="loadBooksBtn">Load book pack</button>
         <button id="removeBooks" class="ghost">Remove books</button>
+        <button id="reloadBooks" class="ghost" style="display:none">Reload books from server</button>
         <input id="loadBooks" type="file" accept=".json,application/json" hidden>
       </div>
     </div>
@@ -156,7 +175,7 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
         <input id="importMem" type="file" accept="application/json" hidden>
       </div>
     </div>
-    <div class="panel">
+    <div class="panel" id="keyPanel">
       <h2>API key</h2>
       <input id="keyInput2" type="password" placeholder="sk-ant-..." autocomplete="off">
       <button id="saveKey2">Update key</button>
@@ -212,6 +231,10 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
    ================================================================= */
 const CONFIG = {
   model: "claude-sonnet-5-5",
+  // Private classroom server (Cloudflare Worker) with Google sign-in. When both are filled in,
+  // students just sign in with Google: no API keys are asked, and memory and books sync across devices.
+  apiBase: "",              // e.g. "https://plusone-api.yourname.workers.dev"
+  googleClientId: "",       // e.g. "1234567890-abc.apps.googleusercontent.com"
   elevenModel: "eleven_multilingual_v2",   // ElevenLabs model for custom teacher voices
   schoolName: "Plus One Classroom",
   studentName: "Sandra",          // teachers greet this student by name from the first class
@@ -554,10 +577,18 @@ Rules:
 /* =================================================================
    3. MEMORY (kept in this browser)
    ================================================================= */
+const SERVER = !!(CONFIG.apiBase && CONFIG.googleClientId);
+const SYNC_KEYS = new Set(["student", "notes", "record"]);     // shared through the server in server mode
+let syncTimer = null, syncPaused = false;
+function memChanged(k) {
+  if (!SERVER || syncPaused || !SYNC_KEYS.has(k)) return;
+  try { localStorage.setItem("pc_mem_updated", String(Date.now())); } catch {}
+  clearTimeout(syncTimer); syncTimer = setTimeout(() => pushMemory().catch(e => console.warn("memory not synced", e)), 1500);
+}
 const store = {
   get(k, d) { try { const v = localStorage.getItem("pc_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("pc_" + k, JSON.stringify(v)); } catch (e) { console.warn(e); } },
-  del(k) { try { localStorage.removeItem("pc_" + k); } catch {} }
+  set(k, v) { try { localStorage.setItem("pc_" + k, JSON.stringify(v)); } catch (e) { console.warn(e); } memChanged(k); },
+  del(k) { try { localStorage.removeItem("pc_" + k); } catch {} memChanged(k); }
 };
 const getName = () => store.get("student", {}).name || CONFIG.studentName || "";
 const setName = n => store.set("student", { name: n.trim() });
@@ -665,17 +696,19 @@ function memoryBlock(subject, sess) {
    4. CLAUDE API
    ================================================================= */
 async function callClaude(system, messages, maxTokens = 800) {
-  const key = store.get("key", "");
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": key,
-      "anthropic-version": "2023-06-01",
-      "anthropic-dangerous-direct-browser-access": "true"
-    },
-    body: JSON.stringify({ model: CONFIG.model, max_tokens: maxTokens, system, messages })   // system: text or blocks
-  });
+  const payload = JSON.stringify({ model: CONFIG.model, max_tokens: maxTokens, system, messages });   // system: text or blocks
+  const r = SERVER
+    ? await api("/claude", { method: "POST", headers: { "content-type": "application/json" }, body: payload })
+    : await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": store.get("key", ""),
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true"
+        },
+        body: payload
+      });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = (data.error && data.error.message) || ("HTTP " + r.status);
@@ -834,6 +867,7 @@ async function startClass(key) {
   $("log").innerHTML = ""; $("doneBox").style.display = "none"; $("bar").style.display = "flex";
   $("classTitle").textContent = `${t.subject} – ${t.name}`;
   show("class");
+  if (SERVER) await syncFromServer();        // latest progress from other devices
   const pending = store.get("open", null);
   if (pending) {
     const i = addInfo("Saving notes from your last class…");
@@ -1014,7 +1048,7 @@ function pickVoice(t) {
 }
 /* ---- ElevenLabs custom voices ---- */
 const elevenVoiceFor = t => (store.get("eleven_voices", {})[t.key] || t.elevenVoiceId || "").trim();
-const elevenReady = t => !!(store.get("eleven_key", "") && elevenVoiceFor(t));
+const elevenReady = t => !!((SERVER || store.get("eleven_key", "")) && elevenVoiceFor(t));
 let elevenWarned = false;
 async function speakEleven(text, t, my, done, fallback) {
   const parts = (text.match(/[^.!?]+[.!?]*/g) || [text]).reduce((acc, x) => {
@@ -1023,12 +1057,16 @@ async function speakEleven(text, t, my, done, fallback) {
   }, []);
   try {
     for (let i = 0; i < parts.length; i++) {
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elevenVoiceFor(t))}?output_format=mp3_44100_128`, {
-        method: "POST",
-        headers: { "xi-api-key": store.get("eleven_key", ""), "content-type": "application/json", "accept": "audio/mpeg" },
-        body: JSON.stringify({ text: parts[i].trim(), model_id: CONFIG.elevenModel,
-          voice_settings: { stability: 0.7, similarity_boost: 0.85, style: 0, use_speaker_boost: true } })   // high stability = calm
-      });
+      const voiceBody = { text: parts[i].trim(), model_id: CONFIG.elevenModel,
+          voice_settings: { stability: 0.7, similarity_boost: 0.85, style: 0, use_speaker_boost: true } };   // high stability = calm
+      const r = SERVER
+        ? await api("/tts", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify(Object.assign({ voice_id: elevenVoiceFor(t) }, voiceBody)) })
+        : await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elevenVoiceFor(t))}?output_format=mp3_44100_128`, {
+            method: "POST",
+            headers: { "xi-api-key": store.get("eleven_key", ""), "content-type": "application/json", "accept": "audio/mpeg" },
+            body: JSON.stringify(voiceBody)
+          });
       if (!r.ok) {
         let m = "HTTP " + r.status;
         try { const j = await r.json(); const d = j.detail || j; m = d.message || d.status || JSON.stringify(d); } catch {}
@@ -1259,7 +1297,122 @@ function refreshBooks() {
   const n = bookCount();
   $("bookStatus").textContent = n ? `✅ ${n} chapters loaded (Physics, Chemistry, Maths, Computer Science).` : "No textbooks loaded on this device.";
   $("bookNote").style.display = n ? "none" : "block";
+  if (SERVER && !n) $("bookNote").textContent = isAdminUser()
+    ? "📚 Upload the NCERT book pack once in Settings ⚙︎ → NCERT textbooks. Every device then gets it automatically."
+    : "📚 The textbooks are not on the classroom server yet. Teachers will teach from general NCERT knowledge until the admin uploads them.";
 }
+
+/* =================================================================
+   8. CLASSROOM SERVER + GOOGLE SIGN-IN (only when CONFIG.apiBase is set)
+   ================================================================= */
+const apiUrl = path => CONFIG.apiBase.replace(/\/+$/, "") + path;
+const isAdminUser = () => !!(store.get("session", null) || {}).admin;
+async function api(path, opts = {}) {
+  const s = store.get("session", null);
+  const r = await fetch(apiUrl(path), Object.assign({}, opts, {
+    headers: Object.assign({}, opts.headers || {}, { "Authorization": "Bearer " + (s ? s.token : "") })
+  }));
+  if (r.status === 401) signedOut("Your sign-in has ended. Please sign in again.");
+  return r;
+}
+async function pushMemory() {
+  const body = { updated: Number(localStorage.getItem("pc_mem_updated") || Date.now()),
+    student: store.get("student", {}), notes: store.get("notes", {}), record: store.get("record", {}) };
+  const r = await api("/memory", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+}
+async function syncFromServer() {          // the newest copy wins: server or this device
+  try {
+    const r = await api("/memory"); if (!r.ok) return;
+    const srv = await r.json();
+    const localUpdated = Number(localStorage.getItem("pc_mem_updated") || 0);
+    const hasLocal = !!(localStorage.getItem("pc_notes") || localStorage.getItem("pc_record"));
+    if (srv && srv.updated && srv.updated >= localUpdated) {
+      syncPaused = true;
+      for (const k of SYNC_KEYS) { if (srv[k] !== undefined) store.set(k, srv[k]); else store.del(k); }
+      syncPaused = false;
+      localStorage.setItem("pc_mem_updated", String(srv.updated));
+    } else if (hasLocal) {
+      if (!localUpdated) localStorage.setItem("pc_mem_updated", String(Date.now()));
+      await pushMemory();                    // first sign-in: this device's progress goes to the server
+    }
+  } catch (e) { syncPaused = false; console.warn("memory sync failed", e); }
+}
+async function booksFromServer(force) {
+  if (BOOKS && !force) return;
+  try {
+    const r = await api("/books");
+    if (r.ok) { const d = await r.json(); if (d.format === "plusone-books-v1") { await idb.set("books", d); BOOKS = d; } }
+  } catch (e) { console.warn("books not downloaded", e); }
+}
+function loadGoogle() {
+  return new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.id) return res();
+    const sc = document.createElement("script");
+    sc.src = "https://accounts.google.com/gsi/client"; sc.async = true;
+    sc.onload = () => res(); sc.onerror = () => rej(new Error("Google sign-in could not load"));
+    document.head.appendChild(sc);
+  });
+}
+async function showLogin(msg) {
+  show("login"); $("loginMsg").textContent = msg || "";
+  try {
+    await loadGoogle();
+    google.accounts.id.initialize({ client_id: CONFIG.googleClientId, callback: onGoogleCredential, auto_select: true, cancel_on_tap_outside: false });
+    $("gbtn").innerHTML = "";
+    google.accounts.id.renderButton($("gbtn"), { theme: "filled_blue", size: "large", shape: "pill", text: "signin_with" });
+    google.accounts.id.prompt();
+  } catch (e) { $("loginMsg").textContent = "⚠️ " + e.message + ". Check the internet connection and reload the page."; }
+}
+async function onGoogleCredential(resp) {
+  $("loginMsg").textContent = "Signing in…";
+  try {
+    const r = await fetch(apiUrl("/auth"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ credential: resp.credential }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Sign-in failed. Please try again.");
+    store.set("session", { token: d.token, email: d.email, name: d.name, exp: d.exp, admin: !!d.admin });
+    $("loginMsg").textContent = "Getting your classroom ready…";
+    await afterSignIn(true);
+  } catch (e) { $("loginMsg").textContent = "⚠️ " + e.message; }
+}
+async function afterSignIn(fromLogin) {
+  applyServerUI();
+  await syncFromServer();
+  if (!store.get("session", null)) return;        // sign-in was refused or has ended
+  await booksFromServer();
+  if (!store.get("session", null)) return;
+  refreshBooks(); refreshHome();
+  const busyScreen = ["login", "class", "settings", "progress"].some(id => $(id).classList.contains("on"));
+  if (fromLogin || !busyScreen) show("home");
+}
+function signedOut(msg) {
+  if (!SERVER) return;
+  if (!store.get("session", null) && $("login").classList.contains("on")) return;   // already signed out
+  store.del("session"); stopSpeaking(); stopListening();
+  if (session && !session.ended) saveOpen();
+  session = null;
+  showLogin(msg);
+}
+function applyServerUI() {
+  if (!SERVER) return;
+  const s = store.get("session", null) || {};
+  $("keyPanel").style.display = "none";
+  $("elevenKey").style.display = "none";
+  $("elevenText").textContent = "Teachers' custom ElevenLabs voices are set up on the classroom server. You can change a teacher's voice ID here for this device.";
+  $("accountPanel").style.display = "block";
+  $("accountText").textContent = `Signed in as ${s.email || ""}${s.admin ? " (admin)" : ""}.`;
+  $("bookHelp").textContent = s.admin
+    ? "You are the admin: upload the book pack (plusone-ncert-books.json) once, and every signed-in device gets the textbooks automatically."
+    : "The textbooks come from the classroom server automatically.";
+  $("loadBooksBtn").textContent = "Upload book pack to server";
+  $("loadBooksBtn").style.display = s.admin ? "" : "none";
+  $("reloadBooks").style.display = "";
+}
+$("signOutBtn").onclick = () => {
+  try { google.accounts.id.disableAutoSelect(); } catch {}
+  signedOut("You have signed out.");
+};
+$("reloadBooks").onclick = async () => { $("bookStatus").textContent = "Downloading…"; await booksFromServer(true); refreshBooks(); };
 $("loadBooksBtn").onclick = () => $("loadBooks").click();
 $("loadBooks").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -1267,8 +1420,14 @@ $("loadBooks").onchange = async e => {
   try {
     const d = JSON.parse(await f.text());
     if (d.format !== "plusone-books-v1" || !d.subjects) throw new Error("not a book pack");
+    if (SERVER) {
+      $("bookStatus").textContent = "Uploading to the classroom server…";
+      const r = await api("/books", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(d) });
+      if (!r.ok) { const x = await r.json().catch(() => ({})); $("bookStatus").textContent = "⚠️ " + (x.error || "Upload failed."); return; }
+    }
     await idb.set("books", d); BOOKS = d; refreshBooks(); alertBox("Textbooks loaded.");
   } catch (err) { $("bookStatus").textContent = "⚠️ That file is not the Plus One book pack."; }
+  if (SERVER && BOOKS) alertBox("Textbooks uploaded. Every signed-in device gets them automatically.");
   e.target.value = "";
 };
 $("removeBooks").onclick = async () => { await idb.del("books"); BOOKS = null; refreshBooks(); };
@@ -1278,6 +1437,13 @@ $("chapterSel").onchange = () => { if (session && !busy && !session.ended) setCh
 refreshVoiceButtons();
 (async () => {
   try { BOOKS = (await idb.get("books")) || null; } catch (e) { console.warn("IndexedDB unavailable", e); }
+  if (SERVER) {
+    applyServerUI(); refreshBooks();
+    const s = store.get("session", null);
+    if (s && s.token && s.exp > Date.now()) { refreshHome(); show("home"); afterSignIn(); }
+    else showLogin();
+    return;
+  }
   refreshBooks();
   if (store.get("key", "")) { refreshHome(); show("home"); } else show("setup");
 })();
