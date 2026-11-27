@@ -51,6 +51,9 @@ button.ghost{background:#eef1f8;color:var(--ink)}
 #chapterBar{display:none;padding:8px 10px;background:#fff;border-bottom:1px solid var(--line)}
 #chapterBar select{width:100%;max-width:760px;margin:0 auto;padding:9px;border-radius:10px;border:1px solid #cfd5e1;font:inherit;font-size:14px}
 #bookNote{margin:0 0 12px}
+.erow{display:flex;gap:8px;align-items:center;margin:8px 0}
+.erow label{width:150px;font-size:14px}
+.erow input{flex:1;min-width:0;padding:9px;border-radius:10px;border:1px solid #cfd5e1;font:inherit;font-size:14px}
 .vrow{display:flex;gap:8px;align-items:center;margin:8px 0}
 .vrow label{width:150px;font-size:14px}
 .vrow select{flex:1;min-width:0;padding:9px;border-radius:10px;border:1px solid #cfd5e1;font:inherit;font-size:14px}
@@ -102,6 +105,13 @@ button.ghost{background:#eef1f8;color:var(--ink)}
       <h2>Teacher voices (Indian English)</h2>
       <p id="voiceNote">Each teacher uses an Indian English voice from this device. Pick a voice for each teacher and tap ▶ to hear it.</p>
       <div id="voiceRows"></div>
+    </div>
+    <div class="panel">
+      <h2>ElevenLabs voices (optional)</h2>
+      <p>Give a teacher a custom ElevenLabs voice. Paste your ElevenLabs API key and the teacher's voice ID (ElevenLabs → My Voices → ⋯ → Copy voice ID). Teachers without a voice ID use the device's Indian English voice.</p>
+      <input id="elevenKey" type="password" placeholder="ElevenLabs API key" autocomplete="off">
+      <div id="elevenRows"></div>
+      <div class="row"><button id="saveEleven">Save ElevenLabs settings</button></div>
     </div>
     <div class="panel">
       <h2>NCERT textbooks</h2>
@@ -163,11 +173,12 @@ button.ghost{background:#eef1f8;color:var(--ink)}
    ================================================================= */
 const CONFIG = {
   model: "claude-sonnet-5-5",
+  elevenModel: "eleven_multilingual_v2",   // ElevenLabs model for custom teacher voices
   schoolName: "Plus One Classroom",
   studentName: "Sandra",          // teachers greet this student by name from the first class
   teachers: {
     physics: {
-      name: "Ms. Sreeja Dhanesh", title: "Ma'am", subject: "Physics", gender: "female",
+      elevenVoiceId: "", name: "Ms. Sreeja Dhanesh", title: "Ma'am", subject: "Physics", gender: "female",
       color: "#2563eb", voiceIndex: 0, pitch: 1.0, rate: 0.88,
       personality: "very calm, gentle and patient, loves cricket and vehicle examples, often says 'Let's think about it slowly...'",
       rules: `- Say formulas in words and ask the student to write them: "s equals u t plus half a t squared."
@@ -178,7 +189,7 @@ const CONFIG = {
 - Examples: buses braking, lifts, fans, swings, cricket, car tyres.`
     },
     chemistry: {
-      name: "Ms. Jimisha", title: "Ma'am", subject: "Chemistry", gender: "female",
+      elevenVoiceId: "", name: "Ms. Jimisha", title: "Ma'am", subject: "Chemistry", gender: "female",
       color: "#16a34a", voiceIndex: 1, pitch: 1.05, rate: 0.88,
       personality: "very calm, soft-spoken and kind, loves kitchen and cooking examples, often says 'Let's look at it step by step.'",
       rules: `- Say equations in words: "C H four plus two O two gives C O two plus two H two O." Ask the student to write and balance them.
@@ -188,7 +199,7 @@ const CONFIG = {
 - Examples: cooking, gas cylinders, rusting, soap, batteries, sea water, fuels.`
     },
     maths: {
-      name: "Ms. Zubaidha", title: "Ma'am", subject: "Mathematics", gender: "female",
+      elevenVoiceId: "", name: "Ms. Zubaidha", title: "Ma'am", subject: "Mathematics", gender: "female",
       color: "#9333ea", voiceIndex: 2, pitch: 0.95, rate: 0.85,
       personality: "very calm, precise and reassuring, loves puzzles and money examples, often says 'No hurry, one step at a time.'",
       rules: `- Say expressions slowly in words and repeat important ones twice: "x squared plus 5 x plus 6 equals zero".
@@ -200,6 +211,7 @@ const CONFIG = {
 - Examples: money, cricket scores, maps, dice and cards, distances.`
     },
     cs: {
+      elevenVoiceId: "",   // ElevenLabs "Voice 1.4 – bright and confident South Indian" (paste its voice ID here or in Settings)
       name: "Ms. Dhivya Ramesh", title: "Ma'am", subject: "Computer Science", gender: "female",
       color: "#ea580c", voiceIndex: 3, pitch: 1.0, rate: 0.9,
       personality: "very calm, friendly and tech-savvy, loves mobile and app examples, often says 'Let's go through it together, slowly.'",
@@ -628,8 +640,13 @@ function setBusy() {
    6. VOICE – teacher speaks (text-to-speech), student speaks (mic)
    ================================================================= */
 let speechToken = 0;
-function unlockSpeech() { try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch {} }
-function stopSpeaking() { speechToken++; try { speechSynthesis.cancel(); } catch {} }
+const SILENT_MP3 = "data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA//NwwAAAAAAAAAAAAEluZm8AAAAPAAAABgAAAykAWlpaWlpaWlpaWlpaWlpaWnt7e3t7e3t7e3t7e3t7e3t7nJycnJycnJycnJycnJycnL29vb29vb29vb29vb29vb293t7e3t7e3t7e3t7e3t7e3t7/////////////////////AAAAAExhdmM2MC4zMQAAAAAAAAAAAAAAACQCowAAAAAAAAMpso+sIAAAAAAAAAAAAAAAAAD/80DEAAAAA0gAAAAATEFNRTMuMTAwVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsRbAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=";
+const audioEl = new Audio();
+function unlockSpeech() {
+  try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch {}
+  try { audioEl.src = SILENT_MP3; audioEl.play().catch(() => {}); } catch {}   // lets phones play ElevenLabs audio later
+}
+function stopSpeaking() { speechToken++; try { speechSynthesis.cancel(); } catch {} try { audioEl.pause(); } catch {} }
 /* Indian English voices: prefer en-IN, female voices for Ma'am teachers.
    A voice chosen in Settings → Teacher voices always wins. */
 const langOf = v => (v.lang || "").replace("_", "-").toLowerCase();
@@ -651,12 +668,57 @@ function pickVoice(t) {
   if (!pool.length) return null;                                     // let the browser use lang en-IN
   return pool[t.voiceIndex % pool.length];
 }
+/* ---- ElevenLabs custom voices ---- */
+const elevenVoiceFor = t => (store.get("eleven_voices", {})[t.key] || t.elevenVoiceId || "").trim();
+const elevenReady = t => !!(store.get("eleven_key", "") && elevenVoiceFor(t));
+let elevenWarned = false;
+async function speakEleven(text, t, my, done, fallback) {
+  const parts = (text.match(/[^.!?]+[.!?]*/g) || [text]).reduce((acc, x) => {
+    if (acc.length && (acc[acc.length - 1] + x).length < 2400) acc[acc.length - 1] += x; else acc.push(x);
+    return acc;
+  }, []);
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elevenVoiceFor(t))}?output_format=mp3_44100_128`, {
+        method: "POST",
+        headers: { "xi-api-key": store.get("eleven_key", ""), "content-type": "application/json", "accept": "audio/mpeg" },
+        body: JSON.stringify({ text: parts[i].trim(), model_id: CONFIG.elevenModel,
+          voice_settings: { stability: 0.7, similarity_boost: 0.85, style: 0, use_speaker_boost: true } })   // high stability = calm
+      });
+      if (!r.ok) {
+        let m = "HTTP " + r.status;
+        try { const j = await r.json(); const d = j.detail || j; m = d.message || d.status || JSON.stringify(d); } catch {}
+        throw new Error(m);
+      }
+      const blob = await r.blob();
+      if (my !== speechToken) return;
+      const url = URL.createObjectURL(blob);
+      await new Promise((res, rej) => {
+        audioEl.onended = res; audioEl.onerror = () => rej(new Error("audio could not play"));
+        audioEl.src = url; audioEl.play().catch(rej);
+      });
+      URL.revokeObjectURL(url);
+      if (my !== speechToken) return;
+    }
+    done && done();
+  } catch (e) {
+    if (my !== speechToken) return;
+    if (!elevenWarned) { elevenWarned = true; addInfo(`🔈 ElevenLabs voice not available (${e.message}). Using the device's Indian English voice.`); }
+    fallback();
+  }
+}
+
 function speak(text, t, done) {
-  if (!store.get("voice", true) || !("speechSynthesis" in window)) { done && done(); return; }
+  if (!store.get("voice", true)) { done && done(); return; }
   stopSpeaking();
   const my = speechToken;
   const clean = text.replace(/```[\s\S]*?```/g, " Please look at the code on your screen. ")
                     .replace(/[*#_`>]/g, " ").replace(/\s+/g, " ").trim();
+  if (elevenReady(t)) { speakEleven(clean, t, my, done, () => speakDevice(clean, t, my, done)); return; }
+  speakDevice(clean, t, my, done);
+}
+function speakDevice(clean, t, my, done) {
+  if (!("speechSynthesis" in window)) { done && done(); return; }
   const chunks = (clean.match(/[^.!?]+[.!?]*/g) || [clean]).reduce((acc, s) => {
     if (acc.length && (acc[acc.length - 1] + s).length < 180) acc[acc.length - 1] += s; else acc.push(s);
     return acc;
@@ -745,6 +807,30 @@ function renderVoiceRows() {
     row.append(lab, sel, btn); rows.appendChild(row);
   });
 }
+function renderElevenRows() {
+  $("elevenKey").value = "";
+  $("elevenKey").placeholder = store.get("eleven_key", "") ? "ElevenLabs API key saved ✓ (type to replace)" : "ElevenLabs API key";
+  const rows = $("elevenRows"); rows.innerHTML = "";
+  const saved = store.get("eleven_voices", {});
+  Object.values(CONFIG.teachers).forEach(t => {
+    const row = document.createElement("div"); row.className = "erow";
+    const lab = document.createElement("label"); lab.textContent = `${t.name} (${t.subject})`;
+    const inp = document.createElement("input"); inp.type = "text"; inp.dataset.key = t.key;
+    inp.placeholder = t.elevenVoiceId ? `Default: ${t.elevenVoiceId}` : "Voice ID (optional)";
+    inp.value = saved[t.key] || "";
+    const btn = document.createElement("button"); btn.className = "ghost"; btn.textContent = "▶";
+    btn.onclick = () => { saveEleven(true); unlockSpeech(); elevenWarned = false;
+      const was = store.get("voice", true); store.set("voice", true);
+      speak(`Good morning ${getName()}. I'm ${t.name}, your ${t.subject} teacher. Shall we begin?`, t); store.set("voice", was); };
+    row.append(lab, inp, btn); rows.appendChild(row);
+  });
+}
+function saveEleven(quiet) {
+  const k = $("elevenKey").value.trim(); if (k) store.set("eleven_key", k);
+  const m = {}; document.querySelectorAll("#elevenRows input").forEach(i => { if (i.value.trim()) m[i.dataset.key] = i.value.trim(); });
+  store.set("eleven_voices", m); elevenWarned = false;
+  if (!quiet) { renderElevenRows(); alertBox("ElevenLabs settings saved."); }
+}
 function refreshVoiceButtons() {
   const on = store.get("voice", true);
   $("toggleVoice").textContent = on ? "Voice is ON – tap to turn off" : "Voice is OFF – tap to turn on";
@@ -762,7 +848,8 @@ $("saveKey").onclick = () => {
   store.set("key", k); refreshHome(); show("home");
 };
 $("saveKey2").onclick = () => { const k = $("keyInput2").value.trim(); if (k) { store.set("key", k); $("keyInput2").value = ""; alertBox("Key updated."); } };
-$("openSettings").onclick = () => { $("nameInput").value = getName(); refreshVoiceButtons(); renderVoiceRows(); show("settings"); };
+$("openSettings").onclick = () => { $("nameInput").value = getName(); refreshVoiceButtons(); renderVoiceRows(); renderElevenRows(); show("settings"); };
+$("saveEleven").onclick = () => saveEleven(false);
 $("closeSettings").onclick = () => { refreshHome(); show("home"); };
 $("saveName").onclick = () => { setName($("nameInput").value); alertBox("Name saved."); };
 $("toggleVoice").onclick = toggleVoice;

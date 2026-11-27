@@ -70,7 +70,16 @@ The teachers can teach from the actual NCERT Class XI textbooks: Physics Parts 1
   - **iPhone/iPad:** Settings → Accessibility → Spoken Content → Voices → English → India
   - **Mac:** System Settings → Accessibility → Spoken Content → System voice → Manage voices → English (India)
 
-## 7. How the memory works
+## 7. ElevenLabs voices (custom teacher voices)
+Any teacher can use a custom ElevenLabs voice instead of the device voice. The Computer Science teacher (Ms. Dhivya Ramesh) is meant to use "Voice 1.4 – bright and confident South Indian".
+1. In ElevenLabs, make sure the voice is saved in **My Voices**. A Voice Design preview must be saved before it gets a voice ID.
+2. Copy the **voice ID** (My Voices → ⋯ → Copy voice ID) and create an **API key** (Developers → API keys).
+3. In the portal: **Settings ⚙︎ → ElevenLabs voices**. Paste the API key, paste the voice ID next to the teacher, tap **Save**, then tap ▶ to hear it.
+- To make a voice the default on every device, put its ID in `elevenVoiceId` for that teacher in `CONFIG`. Voice IDs are not secret; the API key is, so it is only entered in Settings.
+- ElevenLabs bills by characters spoken, so check your plan's allowance.
+- If ElevenLabs is unreachable (wrong key, used up, offline), the teacher automatically switches to the device's Indian English voice and the class carries on.
+
+## 8. How the memory works
 - Memory (student name and the class notes) is stored in the **browser** of each device.
 - The teacher receives the student's name, the date of the last class and the last three notes for that subject, so it can say "Yesterday we learned…".
 - If the page is closed without tapping End, the notes are written when the next class starts.
