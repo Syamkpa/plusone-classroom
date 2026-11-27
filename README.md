@@ -15,6 +15,19 @@ The student picks a subject and that teacher starts the class straight away, gre
 
 All teachers are always very calm, gentle and patient, and speak slowly.
 
+## How a class works
+The teachers teach like experienced school teachers, not like a quiz:
+**Explain the concept → Demonstrate step by step → Worked examples → Clear doubts → Guided practice → Independent practice → Revision → Chapter test → Feedback.**
+- **Start of every class:** "Which chapter would you like to study today, or shall we continue from where we stopped in our previous class?" Continuing begins with a short recap and a doubts check.
+- **Lesson plan:** a new chapter starts with an introduction and a lesson plan from the textbook. The chapter is spread over several class periods of about 40 minutes (`CONFIG.periodMinutes`).
+- **Teaching:** every topic is taught from the fundamentals (what, why, how, where), with derivations, worked examples from easy to exam level, alternative methods, common mistakes, tips, tricks and mnemonics.
+- **The board:** teachers speak and also write on a green board on screen (formulas, derivations, worked steps, diagrams, revision notes, question papers). The board is not read aloud.
+- **Buttons:** Continue ▶, Explain again, Another example, I have a doubt, Tip / trick. Sandra can also tap 🎤 at any time to interrupt the teacher.
+- **📷 Photos:** Sandra can send photos of her notebook (up to 5 at once) for practice answers and chapter tests. The teacher marks them like a CBSE examiner.
+- **Chapter test:** after the last topic, the teacher gives a summary, revision notes, important questions and a 26-mark CBSE-pattern test (Sections A–E), then marks it, explains every lost mark and reteaches weak areas.
+- **📒 Learning record:** one record per subject, updated after every class. It holds chapters with lesson plans, topics done, where to continue, chapter test scores, strengths, weak areas, revision needed and class notes. Open it from 📒 on the home screen.
+- **Cost:** detailed teaching means longer replies, so each class uses more Claude tokens and more ElevenLabs characters than before.
+
 The whole portal is one file, `index.html`. It runs on GitHub Pages with no server.
 
 ---
