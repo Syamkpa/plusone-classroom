@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Plus One Classroom</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f3f5fa;--card:#fff;--ink:#1c2333;--muted:#667085;--brand:#1f3a8a;--line:#e3e7ef}
 *{box-sizing:border-box}
@@ -56,6 +58,12 @@ button.ghost{background:#eef1f8;color:var(--ink)}
 .board .boardHead{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#a7c4b5;margin-bottom:4px}
 .board pre{background:#0b1f17;border:1px solid #2d5443}
 .thumb{display:block;max-width:180px;border-radius:8px;margin-top:6px}
+.drawing svg{display:block;width:100%;height:auto;max-height:420px;margin:4px auto 2px;overflow:visible}
+.drawing svg text{font-family:"Patrick Hand","Segoe Print","Comic Sans MS",cursive;fill:#f5f5f0;stroke:none}
+.drawing svg :is(path,line,polyline,polygon,circle,ellipse,rect):not([stroke]){stroke:#f5f5f0}
+.drawing svg :is(path,line,polyline,polygon,circle,ellipse,rect):not([fill]){fill:none}
+.drawing svg :is(path,line,polyline,polygon,circle,ellipse,rect):not([stroke-width]){stroke-width:2.2}
+.drawing svg *{stroke-linecap:round;stroke-linejoin:round}
 #chips{display:flex;gap:6px;padding:6px 10px;background:#fff;border-top:1px solid var(--line);overflow-x:auto;white-space:nowrap}
 #chips button{background:#eef1f8;color:var(--ink);font-size:13px;padding:7px 11px;border-radius:999px;flex:0 0 auto}
 #photoBtn{font-size:18px;padding:10px 12px;background:#eef1f8;color:var(--ink)}
@@ -319,6 +327,34 @@ explains aloud while writing on the board.
   I've written the first law there." Keep each board short enough to read on a phone
   (up to about 25 lines), and use at most two boards in one reply.
 - Ask her to copy important board notes into her notebook.
+
+# DRAWING ON THE BOARD (like drawing with chalk)
+Whenever a picture helps her understand, DRAW it clearly instead of describing it only in
+words: free-body diagrams, vectors, motion and other graphs, ray-style sketches, apparatus,
+wave shapes, energy level diagrams, atomic and orbital sketches, molecule and bond structures,
+reaction mechanisms with arrows, Venn diagrams, coordinate geometry figures, triangles and
+angles, conic sections, number lines, flowcharts, block diagrams of a computer, logic gates
+and memory or list diagrams.
+- Write the drawing as SVG inside <draw title="short title"> ... </draw>, for example:
+  <draw title="Forces on a block"><svg viewBox="0 0 400 260">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffe066" stroke="none"/></marker></defs>
+  <rect x="150" y="100" width="100" height="60" stroke="#f5f5f0"/>
+  <line x1="250" y1="130" x2="340" y2="130" stroke="#ffe066" marker-end="url(#a)"/>
+  <text x="300" y="120" font-size="18" fill="#ffe066">F</text>
+  </svg></draw>
+- Board is dark green, so use chalk colours: white #f5f5f0 for the main drawing, and yellow
+  #ffe066, pink #ff9bb3, blue #8fd3ff, green #a6f0a6 or orange #ffb36b to show different
+  parts. Leave shapes unfilled (fill="none"), except small arrowheads and dots.
+- Use only svg, g, defs, marker, path, line, polyline, polygon, circle, ellipse, rect, text and
+  tspan. No images, scripts, styles, links or foreignObject. Use viewBox="0 0 400 300"
+  (or up to 400 wide and 400 tall), stroke-width 2 to 3, and text with font-size 15 to 20.
+- Make it clean and well spaced: label every part, axis, force, angle, atom or step, draw
+  arrows with a marker, keep labels away from lines, and use at most about 60 shapes.
+- Keep every line and label INSIDE the viewBox with a margin of about 15. Near the right edge
+  use text-anchor="end" so labels don't run off the board. Keep labels short.
+- One drawing per reply is usually enough. It is not read aloud, so say "Let me draw this on
+  the board", then explain the drawing part by part while she looks at it.
+- Ask her to copy important drawings into her notebook.
 - Her words come from speech recognition and may have small errors. Understand the meaning.
   If it is truly unclear: "Sorry, I didn't catch that, can you say it again?"
 
@@ -665,12 +701,60 @@ function renderPlain(text) {
   while ((m = re.exec(text))) { html += esc(text.slice(last, m.index)) + "<pre>" + esc(m[1].replace(/\n$/, "")) + "</pre>"; last = re.lastIndex; }
   return html + esc(text.slice(last));
 }
-function render(text) {          // spoken text + teacher's board (<board> ... </board>)
-  const re = /<board>([\s\S]*?)(?:<\/board>|$)/g; let last = 0, m, html = "";
+/* ---- Chalk drawings: the teacher draws SVG inside <draw title="..."> ... </draw> ----
+   Only safe drawing elements and attributes are kept (no scripts, links, styles or images). */
+let drawCount = 0;
+const SVG_TAGS = new Set(["svg", "g", "defs", "marker", "path", "line", "polyline", "polygon", "circle", "ellipse", "rect", "text", "tspan", "title"]);
+const SVG_ATTRS = new Set(["viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "d", "points",
+  "fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-size", "font-weight", "font-style",
+  "text-anchor", "dominant-baseline", "transform", "marker-end", "marker-start", "marker-mid", "id", "orient", "markerwidth",
+  "markerheight", "refx", "refy", "markerunits", "opacity", "fill-opacity", "stroke-opacity", "dx", "dy"]);
+function sanitizeSvg(src) {
+  const prefix = "d" + (++drawCount) + "_";
+  const doc = new DOMParser().parseFromString(src.trim(), "image/svg+xml");
+  const root = doc.documentElement;
+  if (!root || root.nodeName.toLowerCase() !== "svg" || doc.getElementsByTagName("parsererror").length) return null;
+  const walk = el => {
+    for (const child of [...el.children]) {
+      if (!SVG_TAGS.has(child.nodeName.toLowerCase())) { child.remove(); continue; }
+      walk(child);
+    }
+    for (const at of [...el.attributes]) {
+      const n = at.name.toLowerCase(), v = at.value;
+      if (!SVG_ATTRS.has(n) || /javascript:|expression\(|@import/i.test(v)) { el.removeAttribute(at.name); continue; }
+      if (n === "id") el.setAttribute(at.name, prefix + v);
+      else if (/url\(/i.test(v)) {
+        const m = v.match(/^\s*url\(\s*#([\w-]+)\s*\)\s*$/);
+        if (m) el.setAttribute(at.name, `url(#${prefix}${m[1]})`); else el.removeAttribute(at.name);
+      }
+    }
+  };
+  walk(root);
+  if (!root.getAttribute("viewBox")) root.setAttribute("viewBox", `0 0 ${parseFloat(root.getAttribute("width")) || 400} ${parseFloat(root.getAttribute("height")) || 300}`);
+  root.removeAttribute("width"); root.removeAttribute("height");
+  root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  // chalk texture: slightly rough strokes
+  const NS = "http://www.w3.org/2000/svg";
+  const defs = doc.createElementNS(NS, "defs");
+  defs.innerHTML = `<filter id="${prefix}chalk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="${drawCount}" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.8" xChannelSelector="R" yChannelSelector="G"/></filter>`;
+  const g = doc.createElementNS(NS, "g"); g.setAttribute("filter", `url(#${prefix}chalk)`);
+  for (const child of [...root.childNodes]) { if (child.nodeName.toLowerCase() === "defs") continue; g.appendChild(child); }
+  root.insertBefore(defs, root.firstChild); root.appendChild(g);
+  return new XMLSerializer().serializeToString(root);
+}
+function renderDrawing(attrs, body) {
+  const t = (attrs.match(/title\s*=\s*"([^"]*)"/) || [])[1] || "Drawing";
+  const svg = /<\/svg>/i.test(body) ? sanitizeSvg(body) : null;
+  return `<div class="board drawing"><div class="boardHead">✏️ ${esc(t)}</div>` +
+    (svg || `<div class="say">(The drawing could not be shown. Please ask the teacher to draw it again.)</div>`) + `</div>`;
+}
+function render(text) {          // spoken text + teacher's board (<board>) and drawings (<draw>)
+  const re = /<(board|draw)(\b[^>]*)>([\s\S]*?)(?:<\/\1>|$)/g; let last = 0, m, html = "";
   while ((m = re.exec(text))) {
     const before = text.slice(last, m.index).trim();
     if (before) html += `<div class="say">${renderPlain(before)}</div>`;
-    html += `<div class="board"><div class="boardHead">📋 Board</div>${renderPlain(m[1].replace(/^\n+|\s+$/g, ""))}</div>`;
+    html += m[1] === "draw" ? renderDrawing(m[2], m[3])
+      : `<div class="board"><div class="boardHead">📋 Board</div>${renderPlain(m[3].replace(/^\n+|\s+$/g, ""))}</div>`;
     last = re.lastIndex;
     if (m[0].length === 0) break;
   }
@@ -678,19 +762,45 @@ function render(text) {          // spoken text + teacher's board (<board> ... <
   if (rest) html += `<div class="say">${renderPlain(rest)}</div>`;
   return html;
 }
-const spokenPart = text => text.replace(/<board>[\s\S]*?(?:<\/board>|$)/g, " ");
+const spokenPart = text => text.replace(/<(board|draw)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/g, " ");
+const drawingTitle = attrs => (attrs.match(/title\s*=\s*"([^"]*)"/) || [])[1] || "diagram";
+const withoutSvg = text => text.replace(/<draw(\b[^>]*)>[\s\S]*?(?:<\/draw>|$)/g, (_, a) => `[drawing on the board: ${drawingTitle(a)}]`);
+function animateDrawings(root) {     // draw each line stroke by stroke, like chalk
+  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  root.querySelectorAll(".drawing svg").forEach(svg => {
+    const shapes = [...svg.querySelectorAll("g path, g line, g polyline, g polygon, g circle, g ellipse, g rect")]
+      .filter(el => !el.closest("marker"));
+    const texts = [...svg.querySelectorAll("g text")];
+    const step = Math.min(0.35, 4 / Math.max(1, shapes.length));
+    shapes.forEach((el, i) => {
+      let len = 0; try { len = el.getTotalLength(); } catch {}
+      if (!len || !isFinite(len)) return;
+      el.style.strokeDasharray = len; el.style.strokeDashoffset = len;
+      const dur = Math.min(1.2, 0.3 + len / 600), delay = i * step;
+      el.style.transition = `stroke-dashoffset ${dur}s ease ${delay}s`;
+      // afterwards restore the teacher's own dashes (for example dotted construction lines)
+      setTimeout(() => { el.style.strokeDasharray = ""; el.style.strokeDashoffset = ""; el.style.transition = ""; }, (dur + delay) * 1000 + 150);
+    });
+    texts.forEach((el, i) => { el.style.opacity = 0; el.style.transition = `opacity .4s ease ${shapes.length * step * 0.6 + i * 0.12}s`; });
+    svg.getBoundingClientRect();                     // make the browser apply the start position first
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      shapes.forEach(el => el.style.strokeDashoffset = 0); texts.forEach(el => el.style.opacity = 1);
+    }));
+  });
+}
 function addMsg(text, who, label) {
   const d = document.createElement("div");
   d.className = "msg " + who;
   d.innerHTML = (label ? `<div class="who">${esc(label)}</div>` : "") + render(text);
   $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight;
+  animateDrawings(d);
   return d;
 }
 function addInfo(text) {
   const d = document.createElement("div"); d.className = "info"; d.textContent = text;
   $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight; return d;
 }
-const textOf = c => typeof c === "string" ? c :
+const textOf = c => typeof c === "string" ? withoutSvg(c) :
   c.map(b => b.type === "text" ? b.text : "[photo of her written work]").join(" ");
 const saveOpen = () => {        // photos are not stored on the device, only their text
   if (!session) return;
@@ -759,8 +869,8 @@ async function teacherTurn() {
     const system = [...bookBlocks(session.subject, session.chapter),
                     { type: "text", text: teacherPrompt(t, memoryBlock(session.subject, session)) }];
     const n = session.messages.length;          // only the latest photos are re-sent, to save cost
-    const msgs = session.messages.map((m, i) => (i < n - 8 && Array.isArray(m.content)) ? { role: m.role, content: textOf(m.content) } : m);
-    let text = await callClaude(system, msgs, 3000);
+    const msgs = session.messages.map((m, i) => (i < n - 8 && (Array.isArray(m.content) || /<draw\b/.test(m.content))) ? { role: m.role, content: textOf(m.content) } : m);
+    let text = await callClaude(system, msgs, 4000);
     const cm = text.match(/<chapter>\s*([a-z0-9]+)\s*<\/chapter>/i);
     if (cm && chapterById(session.subject, cm[1].trim())) setChapter(cm[1].trim(), false);
     text = text.replace(/<chapter>[\s\S]*?<\/chapter>/g, "").trim();

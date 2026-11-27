@@ -22,6 +22,7 @@ The teachers teach like experienced school teachers, not like a quiz:
 - **Lesson plan:** a new chapter starts with an introduction and a lesson plan from the textbook. The chapter is spread over several class periods of about 40 minutes (`CONFIG.periodMinutes`).
 - **Teaching:** every topic is taught from the fundamentals (what, why, how, where), with derivations, worked examples from easy to exam level, alternative methods, common mistakes, tips, tricks and mnemonics.
 - **The board:** teachers speak and also write on a green board on screen (formulas, derivations, worked steps, diagrams, revision notes, question papers). The board is not read aloud.
+- **Chalk drawings:** when a picture helps, the teacher draws it on the board (free-body diagrams, graphs, circuits, structures, mechanisms, geometry figures, flowcharts, logic gates). It appears stroke by stroke in chalk colours. Drawings are shown, not read aloud, and the teacher explains them part by part.
 - **Buttons:** Continue ▶, Explain again, Another example, I have a doubt, Tip / trick. Sandra can also tap 🎤 at any time to interrupt the teacher.
 - **📷 Photos:** Sandra can send photos of her notebook (up to 5 at once) for practice answers and chapter tests. The teacher marks them like a CBSE examiner.
 - **Chapter test:** after the last topic, the teacher gives a summary, revision notes, important questions and a 26-mark CBSE-pattern test (Sections A–E), then marks it, explains every lost mark and reteaches weak areas.
