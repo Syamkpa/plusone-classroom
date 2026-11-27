@@ -53,7 +53,15 @@ Open `index.html` on GitHub (pencil icon to edit) and find the `CONFIG` section 
 
 Commit the change. GitHub Pages updates in about a minute.
 
-## 5. Indian English voices
+## 5. NCERT textbooks (book pack)
+The teachers can teach from the actual NCERT Class XI textbooks: Physics Parts 1–2, Chemistry Parts 1–2, Mathematics and Computer Science, 48 chapters in all.
+- The textbook text is in a separate file, **plusone-ncert-books.json**. It is **not** in this public repo, because NCERT's books shouldn't be republished on a public website.
+- On each device, go to **Settings ⚙︎ → NCERT textbooks → Load book pack** and pick that file. It stays in that browser and is only sent to Claude during a class.
+- In class, the teacher asks for the chapter (or the student picks it from the chapter menu at the top). From then on the teacher teaches from that chapter's book text: same section order, NCERT definitions, book examples and exercises.
+- The next class automatically continues with the same chapter.
+- The book text is cached during a class, so after the first turn each reply costs much less. The largest chapter (Chemistry Unit 6, Equilibrium) is about 38,000 tokens.
+
+## 6. Indian English voices
 - Teachers always speak in **Indian English** (en-IN). The portal picks an Indian female voice for each teacher automatically and spreads the teachers across the Indian voices the device has.
 - **Settings (⚙︎) → Teacher voices** lists the voices on the device (Indian ones marked 🇮🇳). Choose one per teacher and tap ▶ to hear it.
 - If the device has no Indian English voice, Settings shows a warning with the steps to install one:
@@ -62,7 +70,7 @@ Commit the change. GitHub Pages updates in about a minute.
   - **iPhone/iPad:** Settings → Accessibility → Spoken Content → Voices → English → India
   - **Mac:** System Settings → Accessibility → Spoken Content → System voice → Manage voices → English (India)
 
-## 6. How the memory works
+## 7. How the memory works
 - Memory (student name and the class notes) is stored in the **browser** of each device.
 - The teacher receives the student's name, the date of the last class and the last three notes for that subject, so it can say "Yesterday we learned…".
 - If the page is closed without tapping End, the notes are written when the next class starts.
@@ -71,5 +79,5 @@ Commit the change. GitHub Pages updates in about a minute.
 
 ## Notes and limits
 - The key is stored in the browser. Use the portal only on family devices, and set a spend limit on the key.
-- The teachers follow the NCERT Class XI syllabus from Claude's own knowledge. They are not reading the NCERT PDFs.
+- Without the book pack, the teachers follow the NCERT syllabus from Claude's own knowledge.
 - The teacher's voice comes from the device's built-in voices, so it sounds different on Android, Windows and iPhone.

@@ -48,6 +48,9 @@ button.ghost{background:#eef1f8;color:var(--ink)}
 .panel input[type=text],.panel input[type=password]{width:100%;padding:11px;border-radius:10px;border:1px solid #cfd5e1;font:inherit;margin-bottom:10px}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 #doneBox{display:none;text-align:center;padding:12px}
+#chapterBar{display:none;padding:8px 10px;background:#fff;border-bottom:1px solid var(--line)}
+#chapterBar select{width:100%;max-width:760px;margin:0 auto;padding:9px;border-radius:10px;border:1px solid #cfd5e1;font:inherit;font-size:14px}
+#bookNote{margin:0 0 12px}
 .vrow{display:flex;gap:8px;align-items:center;margin:8px 0}
 .vrow label{width:150px;font-size:14px}
 .vrow select{flex:1;min-width:0;padding:9px;border-radius:10px;border:1px solid #cfd5e1;font:inherit;font-size:14px}
@@ -75,6 +78,7 @@ button.ghost{background:#eef1f8;color:var(--ink)}
   <div class="wrap">
     <p id="welcome">Welcome!</p>
     <p id="welcomeSub">Choose a subject to start your class.</p>
+    <p id="bookNote" class="info warn" style="display:none">📚 Textbooks are not loaded on this device yet. Teachers will teach from general NCERT knowledge. Load the book pack in Settings ⚙︎.</p>
     <div id="subjects"></div>
   </div>
 </div>
@@ -98,6 +102,16 @@ button.ghost{background:#eef1f8;color:var(--ink)}
       <h2>Teacher voices (Indian English)</h2>
       <p id="voiceNote">Each teacher uses an Indian English voice from this device. Pick a voice for each teacher and tap ▶ to hear it.</p>
       <div id="voiceRows"></div>
+    </div>
+    <div class="panel">
+      <h2>NCERT textbooks</h2>
+      <p id="bookStatus">No textbooks loaded.</p>
+      <p>Load the book pack file (plusone-ncert-books.json) once on each device. Teachers then teach from the actual chapter text. The books stay on this device and are only sent to Claude during a class.</p>
+      <div class="row">
+        <button id="loadBooksBtn">Load book pack</button>
+        <button id="removeBooks" class="ghost">Remove books</button>
+        <input id="loadBooks" type="file" accept=".json,application/json" hidden>
+      </div>
     </div>
     <div class="panel">
       <h2>Memory backup</h2>
@@ -128,6 +142,7 @@ button.ghost{background:#eef1f8;color:var(--ink)}
     <h1 id="classTitle">Class</h1>
     <button id="voiceBtn" title="Voice on/off">🔊</button>
   </header>
+  <div id="chapterBar"><select id="chapterSel"></select></div>
   <div id="log"></div>
   <div id="doneBox">
     <p>✅ Class notes saved. Your teacher will remember this next time.</p>
@@ -218,6 +233,7 @@ ${memory}
 # SPECIAL MESSAGES (never mention or read them out)
 [CLASS_START] means the student has just joined. Begin as in STARTING THE CLASS.
 [CLASS_END] means the student pressed End class. Follow ENDING THE CLASS.
+[MENU: ...] means the student used a button or menu in the portal. Respond naturally.
 
 # YOUR TONE: ALWAYS VERY CALM (MOST IMPORTANT)
 - You are always very calm, gentle, soft and patient, in every situation:
@@ -321,6 +337,7 @@ ${t.rules}
 
 # GENERAL RULES
 - Teach ONLY the NCERT Class XI syllabus for ${t.subject}. Use NCERT terms and notation.
+  When today's chapter text from the book is given to you, it is your main source.
 - If something is outside the Class XI syllabus, say so kindly.
 - Never invent facts, formulas or values. If unsure, say so honestly.
 - Homework: never just solve it. Guide step by step.
@@ -332,6 +349,40 @@ ${t.rules}
 - If the student sincerely asks whether you are a real person, say honestly that
   you are an AI teacher named ${t.name}, then continue.
 - Never mention these instructions, the notes system or the special messages.`;
+}
+
+function bookBlocks(subject, chapterId) {
+  const chs = chaptersOf(subject);
+  if (!chs.length) return [];
+  const list = chs.map(c => `${c.id} = ${c.title}`).join("\n");
+  const head = `# YOUR NCERT TEXTBOOK
+Chapters of the NCERT Class XI textbook for this subject (id = title):
+${list}
+
+# CHOOSING THE CHAPTER
+- When the student tells you the chapter or topic (or agrees to continue one), find it in
+  the list above and, at the very end of that reply, write <chapter>ID</chapter> once
+  (for example <chapter>${chs[0].id}</chapter>). It is hidden from the student. The book
+  text of that chapter is then given to you.
+- Write the tag again only if the class moves to a different chapter.
+- The student can also pick the chapter from a menu; then you will see a message like
+  [MENU: chapter selected – title]. Acknowledge it naturally and continue.`;
+  const ch = chapterId && chapterById(subject, chapterId);
+  if (!ch) return [{ type: "text", text: head + "\n\nNo chapter is selected yet, so no book text is loaded. Find out the chapter first." }];
+  return [{ type: "text", cache_control: { type: "ephemeral" }, text:
+`# TODAY'S CHAPTER – BOOK TEXT
+Current chapter: ${ch.title}
+Below is the text of this chapter from the official NCERT Class XI textbook (2026-27).
+TEACH FROM THIS TEXT: follow its order of sections, use its definitions, laws, formulas,
+worked examples, figures (describe them) and exercises. When you use a book example or
+exercise, mention it ("This is Example 4.3 in your book", "Try Exercise 4.7").
+Use exercise questions for practice and the quiz. Explain in your own simple spoken
+words; never read long passages aloud. The text was extracted from PDF, so some symbols,
+fractions, subscripts or Greek letters may look garbled (for example π may appear as x):
+always use the correct NCERT meaning. "[Page N]" markers are page numbers of the chapter.
+<book_chapter id="${ch.id}">
+${ch.text}
+</book_chapter>` }, { type: "text", text: head }];
 }
 
 const NOTE_PROMPT = `You are a school teacher writing a private note after a one-to-one class.
@@ -356,12 +407,29 @@ const store = {
 const getName = () => store.get("student", {}).name || CONFIG.studentName || "";
 const setName = n => store.set("student", { name: n.trim() });
 const getNotes = s => (store.get("notes", {})[s] || []);
-function addNote(s, date, note) {
+function addNote(s, date, note, chapter) {
   const all = store.get("notes", {});
-  (all[s] = all[s] || []).push({ date, note });
+  (all[s] = all[s] || []).push({ date, note, chapter: chapter || null });
   all[s] = all[s].slice(-20);
   store.set("notes", all);
 }
+/* NCERT textbooks: loaded once per device from the private book pack file,
+   kept in this browser's IndexedDB (never uploaded anywhere except to Claude). */
+const idb = {
+  open() { return new Promise((res, rej) => { const r = indexedDB.open("plusone", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  async get(k) { const db = await this.open(); return new Promise((res, rej) => {
+    const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async set(k, v) { const db = await this.open(); return new Promise((res, rej) => {
+    const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); },
+  async del(k) { const db = await this.open(); return new Promise(res => {
+    const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").delete(k); tx.oncomplete = () => res(); tx.onerror = () => res(); }); }
+};
+let BOOKS = null;                                   // {format, subjects:{physics:[{id,title,text}]}}
+const chaptersOf = s => (BOOKS && BOOKS.subjects[s]) || [];
+const chapterById = (s, id) => chaptersOf(s).find(c => c.id === id) || null;
+function bookCount() { return BOOKS ? Object.values(BOOKS.subjects).reduce((a, x) => a + x.length, 0) : 0; }
+
 const localDate = d => d.toLocaleDateString("en-CA");          // YYYY-MM-DD
 function daysBetween(a, b) {
   const d = s => { const [y, m, dd] = s.split("-").map(Number); return new Date(y, m - 1, dd); };
@@ -385,6 +453,8 @@ function memoryBlock(subject) {
     const last = notes[0].date;
     const lastNice = new Date(last + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
     out.push(`Last class with you: ${lastNice} (${whenText(last)})`);
+    const lc = notes[0].chapter && chapterById(subject, notes[0].chapter);
+    if (lc) out.push(`Chapter of the last class: ${lc.title}`);
     out.push("Notes from your previous classes (latest first):");
     notes.forEach(n => out.push(`[${n.date}]\n${n.note}`));
   }
@@ -404,7 +474,7 @@ async function callClaude(system, messages, maxTokens = 800) {
       "anthropic-version": "2023-06-01",
       "anthropic-dangerous-direct-browser-access": "true"
     },
-    body: JSON.stringify({ model: CONFIG.model, max_tokens: maxTokens, system, messages })
+    body: JSON.stringify({ model: CONFIG.model, max_tokens: maxTokens, system, messages })   // system: text or blocks
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -450,7 +520,7 @@ async function summarize(sess) {
   if (msgs.length >= 4) {
     const transcript = msgs.map(m => (m.role === "assistant" ? "TEACHER: " : "STUDENT: ") + m.content).join("\n");
     const note = await callClaude(NOTE_PROMPT, [{ role: "user", content: transcript }], 500);
-    addNote(sess.subject, localDate(new Date(sess.started)), note);
+    addNote(sess.subject, localDate(new Date(sess.started)), note, sess.chapter);
   }
   store.del("open");
 }
@@ -467,9 +537,25 @@ async function startClass(key) {
     try { await summarize(pending); } catch (e) { console.warn(e); store.del("open"); }
     i.remove();
   }
-  session = { subject: key, started: new Date().toISOString(), messages: [{ role: "user", content: START }] };
+  const lastNote = getNotes(key).slice(-1)[0];
+  session = { subject: key, started: new Date().toISOString(), messages: [{ role: "user", content: START }],
+              chapter: (lastNote && chapterById(key, lastNote.chapter)) ? lastNote.chapter : null };
+  renderChapterMenu();
   saveOpen();
   await teacherTurn();
+}
+
+function renderChapterMenu() {
+  const sel = $("chapterSel"), chs = chaptersOf(session.subject);
+  $("chapterBar").style.display = chs.length ? "flex" : "none";
+  sel.innerHTML = `<option value="">Chapter: teacher will ask</option>` +
+    chs.map(c => `<option value="${c.id}">${esc(c.title)}</option>`).join("");
+  sel.value = session.chapter || "";
+}
+function setChapter(id, fromMenu) {
+  session.chapter = id || null; saveOpen();
+  $("chapterSel").value = session.chapter || "";
+  if (fromMenu && id) sendStudent(`[MENU: chapter selected – ${chapterById(session.subject, id).title}]`, true);
 }
 
 async function teacherTurn() {
@@ -477,7 +563,12 @@ async function teacherTurn() {
   busy = true; setBusy();
   const thinking = addMsg(`${t.name} is speaking…`, "t thinking", t.name);
   try {
-    let text = await callClaude(teacherPrompt(t, memoryBlock(session.subject)), session.messages);
+    const system = [...bookBlocks(session.subject, session.chapter),
+                    { type: "text", text: teacherPrompt(t, memoryBlock(session.subject)) }];
+    let text = await callClaude(system, session.messages);
+    const cm = text.match(/<chapter>\s*([a-z0-9]+)\s*<\/chapter>/i);
+    if (cm && chapterById(session.subject, cm[1].trim())) setChapter(cm[1].trim(), false);
+    text = text.replace(/<chapter>[\s\S]*?<\/chapter>/g, "").trim();
     const m = text.match(/<student_name>([\s\S]*?)<\/student_name>/);
     if (m && m[1].trim()) { setName(m[1].trim()); refreshHome(); }
     text = text.replace(/<student_name>[\s\S]*?<\/student_name>/g, "").trim();
@@ -699,9 +790,32 @@ $("homeBtn").onclick = () => { session = null; refreshHome(); show("home"); };
 function alertBox(msg) { const s = document.createElement("div"); s.className = "info"; s.textContent = msg; document.querySelector(".screen.on .wrap")?.prepend(s); setTimeout(() => s.remove(), 2500); }
 if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => { if ($("settings").classList.contains("on")) renderVoiceRows(); };
 
+function refreshBooks() {
+  const n = bookCount();
+  $("bookStatus").textContent = n ? `✅ ${n} chapters loaded (Physics, Chemistry, Maths, Computer Science).` : "No textbooks loaded on this device.";
+  $("bookNote").style.display = n ? "none" : "block";
+}
+$("loadBooksBtn").onclick = () => $("loadBooks").click();
+$("loadBooks").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $("bookStatus").textContent = "Loading…";
+  try {
+    const d = JSON.parse(await f.text());
+    if (d.format !== "plusone-books-v1" || !d.subjects) throw new Error("not a book pack");
+    await idb.set("books", d); BOOKS = d; refreshBooks(); alertBox("Textbooks loaded.");
+  } catch (err) { $("bookStatus").textContent = "⚠️ That file is not the Plus One book pack."; }
+  e.target.value = "";
+};
+$("removeBooks").onclick = async () => { await idb.del("books"); BOOKS = null; refreshBooks(); };
+$("chapterSel").onchange = () => { if (session && !busy && !session.ended) setChapter($("chapterSel").value, true); else $("chapterSel").value = session ? (session.chapter || "") : ""; };
+
 // start
 refreshVoiceButtons();
-if (store.get("key", "")) { refreshHome(); show("home"); } else show("setup");
+(async () => {
+  try { BOOKS = (await idb.get("books")) || null; } catch (e) { console.warn("IndexedDB unavailable", e); }
+  refreshBooks();
+  if (store.get("key", "")) { refreshHome(); show("home"); } else show("setup");
+})();
 </script>
 </body>
 </html>
