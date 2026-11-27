@@ -1,0 +1,75 @@
+# Plus One Classroom – AI Teacher Portal
+
+A spoken, interactive CBSE Class XI (Plus One) classroom with four AI teachers:
+
+| Subject | Teacher |
+|---|---|
+| Physics | Ms. Sreeja Dhanesh |
+| Chemistry | Ms. Jimisha |
+| Mathematics | Ms. Zubaidha |
+| Computer Science | Ms. Dhivya Ramesh |
+
+Student: **Sandra** (set in `CONFIG.studentName`; every teacher greets her by name from the first class).
+
+The student picks a subject and that teacher starts the class straight away, greeting the student by name. From the next class on, the teacher recaps the last class, asks about homework and doubts, and clears doubts slowly. After every class a progress note is saved automatically.
+
+All teachers are always very calm, gentle and patient, and speak slowly.
+
+The whole portal is one file, `index.html`. It runs on GitHub Pages with no server.
+
+---
+
+## 1. Get a Claude API key
+1. Go to **console.anthropic.com** and sign in.
+2. Add billing credit (API usage is billed separately from a Claude subscription).
+3. Optional: set a monthly **spend limit** under Billing.
+4. **API Keys → Create Key**, and copy it (it starts with `sk-ant-`).
+
+Never put the key in GitHub. You enter it in the portal; it stays in that browser only.
+
+## 2. Put the portal on GitHub Pages
+1. On github.com, click **New repository**.
+   Name: `plusone-classroom`. Visibility: **Public** (free GitHub Pages needs public, or a paid plan for private). Click **Create repository**.
+2. Click **uploading an existing file**, drag in `index.html` and `README.md`, then **Commit changes**.
+3. Go to **Settings → Pages**.
+   Source: **Deploy from a branch**. Branch: **main**, folder **/ (root)**. Click **Save**.
+4. Wait 1–2 minutes. The portal is live at:
+   `https://<your-github-username>.github.io/plusone-classroom/`
+
+## 3. First use on each device
+1. Open the link in **Chrome** (Android, Windows, Mac). iPhone Safari works, but its voice input is less reliable, so typing may be needed.
+2. Paste the API key and tap **Save and continue**.
+3. Tap a subject. Allow the **microphone** when asked.
+4. Talk to the teacher. When voice is on, the teacher speaks and then the mic opens automatically, like a live class. You can also type.
+5. Tap **End** to finish. The teacher says goodbye and the class notes are saved.
+
+## 4. Changing teacher names, voices or the model
+Open `index.html` on GitHub (pencil icon to edit) and find the `CONFIG` section near the top of the script:
+- `studentName` (leave it empty `""` and each teacher asks the name in the first class)
+- `name`, `title` ("Sir" or "Ma'am"), `gender` (picks a male or female device voice)
+- `personality`, and the subject `rules`
+- `voiceIndex`, `pitch` and `rate` to make each teacher sound different
+- `model` (default `claude-sonnet-5-5`)
+
+Commit the change. GitHub Pages updates in about a minute.
+
+## 5. Indian English voices
+- Teachers always speak in **Indian English** (en-IN). The portal picks an Indian female voice for each teacher automatically and spreads the teachers across the Indian voices the device has.
+- **Settings (⚙︎) → Teacher voices** lists the voices on the device (Indian ones marked 🇮🇳). Choose one per teacher and tap ▶ to hear it.
+- If the device has no Indian English voice, Settings shows a warning with the steps to install one:
+  - **Android:** Settings → Accessibility (or General management) → Text-to-speech → Google → Install voice data → English (India)
+  - **Windows:** Settings → Time & language → Speech → Add voices → English (India). Microsoft Edge also has natural Indian voices (Neerja).
+  - **iPhone/iPad:** Settings → Accessibility → Spoken Content → Voices → English → India
+  - **Mac:** System Settings → Accessibility → Spoken Content → System voice → Manage voices → English (India)
+
+## 6. How the memory works
+- Memory (student name and the class notes) is stored in the **browser** of each device.
+- The teacher receives the student's name, the date of the last class and the last three notes for that subject, so it can say "Yesterday we learned…".
+- If the page is closed without tapping End, the notes are written when the next class starts.
+- **Settings (⚙︎) → Memory backup** downloads the memory, which you can restore on another device.
+- **Settings → Student name** lets you set or correct the name.
+
+## Notes and limits
+- The key is stored in the browser. Use the portal only on family devices, and set a spend limit on the key.
+- The teachers follow the NCERT Class XI syllabus from Claude's own knowledge. They are not reading the NCERT PDFs.
+- The teacher's voice comes from the device's built-in voices, so it sounds different on Android, Windows and iPhone.
