@@ -136,7 +136,8 @@ async function claude(req, env, cors, json) {
     model: /^claude-[a-z0-9.-]+$/.test(b.model || "") ? b.model : "claude-sonnet-5-5",
     max_tokens: Math.max(1, Math.min(Number(b.max_tokens) || 1000, MAX_TOKENS)),
     system: b.system,
-    messages: b.messages
+    messages: b.messages,
+    stream: b.stream === true                     // streamed replies: the teacher starts talking sooner
   };
   const r = await fetch(ANTHROPIC_URL, {
     method: "POST",
@@ -145,7 +146,8 @@ async function claude(req, env, cors, json) {
   });
   if (r.status === 401 || r.status === 403)
     return json({ error: { message: "The Claude API key on the server was refused. Check ANTHROPIC_API_KEY in Cloudflare." } }, 502);
-  return new Response(r.body, { status: r.status, headers: { ...cors, "content-type": "application/json" } });
+  return new Response(r.body, { status: r.status, headers: { ...cors,
+    "content-type": r.headers.get("content-type") || "application/json", "cache-control": "no-cache" } });
 }
 
 /* ---------- ElevenLabs voice ---------- */

@@ -38,6 +38,7 @@ button.ghost{background:#eef1f8;color:var(--ink)}
 .msg pre{background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;overflow-x:auto;white-space:pre;font-size:13px;margin:6px 0}
 .info{text-align:center;color:var(--muted);font-size:13px;margin:10px 0}
 .thinking{color:var(--muted);font-style:italic}
+.thinking.live{color:var(--ink);font-style:normal}
 #bar{display:flex;gap:6px;padding:10px;background:#fff;border-top:1px solid var(--line);padding-bottom:max(10px,env(safe-area-inset-bottom))}
 #bar input{flex:1;min-width:0;padding:11px;border-radius:10px;border:1px solid #cfd5e1;font:inherit}
 #mic{font-size:18px;padding:10px 13px}
@@ -387,6 +388,11 @@ and memory or list diagrams.
 - Her words come from speech recognition and may have small errors. Understand the meaning.
   If it is truly unclear: "Sorry, I didn't catch that, can you say it again?"
 
+# SPEED (she hears you while you are still writing)
+- Start EVERY reply with one short spoken sentence, before any board or drawing, so she hears you at once.
+- Put a board or drawing right after the sentence that introduces it, never at the very start.
+- Keep the hidden tags (chapter, lesson plan, exam result, name) at the very end of the reply.
+
 # HOW MUCH TO SAY IN ONE TURN
 - Teach in SEGMENTS. One segment = one sub-topic, one derivation or one worked example,
   explained fully: usually 120 to 300 spoken words, plus the board. Never dump a whole
@@ -720,6 +726,52 @@ const clockTag = () => session ? `[Class time: ${Math.max(0, Math.round((Date.no
 /* =================================================================
    4. CLAUDE API
    ================================================================= */
+/* Streams the reply: onDelta gets each new piece of text as it arrives. Works with a plain
+   (non-streamed) answer too, for example from an older server, by delivering it in one piece. */
+async function callClaudeStream(system, messages, maxTokens, onDelta, model = CONFIG.model) {
+  const payload = JSON.stringify({ model, max_tokens: maxTokens, system, messages, stream: true });
+  const r = SERVER
+    ? await api("/claude", { method: "POST", headers: { "content-type": "application/json" }, body: payload })
+    : await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": store.get("key", ""),
+                   "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+        body: payload
+      });
+  if (!r.ok) {
+    const data = await r.json().catch(() => ({}));
+    const msg = (data.error && (data.error.message || data.error)) || ("HTTP " + r.status);
+    const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg)); err.status = r.status; throw err;
+  }
+  let text = "", raw = "", buf = "", usage = {}, isJson = null;
+  const handleEvent = block => {
+    const line = block.split("\n").find(l => l.startsWith("data:"));
+    if (!line) return;
+    let ev; try { ev = JSON.parse(line.slice(5)); } catch { return; }
+    if (ev.type === "message_start" && ev.message && ev.message.usage) Object.assign(usage, ev.message.usage);
+    else if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { text += ev.delta.text; onDelta(ev.delta.text); }
+    else if (ev.type === "message_delta" && ev.usage) usage.output_tokens = ev.usage.output_tokens;
+    else if (ev.type === "error") { const err = new Error((ev.error && ev.error.message) || "stream error"); throw err; }
+  };
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const chunk = dec.decode(value, { stream: true });
+    if (isJson === null && (raw + chunk).trim()) isJson = (raw + chunk).trim().startsWith("{");
+    if (isJson) { raw += chunk; continue; }
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf("\n\n")) !== -1) { handleEvent(buf.slice(0, i)); buf = buf.slice(i + 2); }
+  }
+  if (isJson) {                              // not streamed: one whole answer
+    const data = JSON.parse(raw);
+    text = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("\n");
+    onDelta(text); usage = data.usage || {};
+  } else if (buf.trim()) handleEvent(buf);
+  addUsage(usage);
+  return text.trim();
+}
 async function callClaude(system, messages, maxTokens = 800, model = CONFIG.model) {
   const payload = JSON.stringify({ model, max_tokens: maxTokens, system, messages });   // system: text or blocks
   const r = SERVER
@@ -925,7 +977,20 @@ function setChapter(id, fromMenu) {
 async function teacherTurn() {
   const t = CONFIG.teachers[session.subject];
   busy = true; setBusy();
-  const thinking = addMsg(`${t.name} is speaking…`, "t thinking", t.name);
+  const thinking = addMsg(`${t.name} is speaking…`, "t thinking live", t.name);
+  // the voice starts with the first finished sentence, while the rest of the reply is still arriving
+  const speaker = makeSpeaker(t, () => { if (store.get("voice", true) && session && !session.ended) listen(); });
+  const feed = makeSpeechFeeder(speaker);
+  let live = "", paintTimer = null;
+  const paint = () => {
+    paintTimer = null;
+    let v = live.replace(/<(student_name|chapter|lesson_plan|exam_result)>[\s\S]*?(<\/\1>|$)/g, "");
+    const drawing = /<draw\b[^>]*>(?![\s\S]*<\/draw>)/.test(v);
+    v = v.replace(/<draw\b[^>]*>(?![\s\S]*<\/draw>)[\s\S]*$/, "").replace(/<[^>]*$/, "");
+    thinking.innerHTML = `<div class="who">${esc(t.name)}</div>` + render(v) +
+      (drawing ? `<div class="board drawing"><div class="boardHead">✏️ Drawing on the board…</div></div>` : "");
+    $("log").scrollTop = $("log").scrollHeight;
+  };
   try {
     // Cost saving: everything that stays the same during a class (instructions, chapter list,
     // book chapter, learning record) and the class so far are sent as cached blocks, which
@@ -940,7 +1005,12 @@ async function teacherTurn() {
       content: typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content.map(b => Object.assign({}, b)) }));
     const lastBlocks = msgs[msgs.length - 1].content;
     lastBlocks[lastBlocks.length - 1] = Object.assign({}, lastBlocks[lastBlocks.length - 1], { cache_control: { type: "ephemeral" } });
-    let text = await callClaude(system, msgs, 4000);
+    let text = await callClaudeStream(system, msgs, 4000, delta => {
+      live += delta; feed(live, false);
+      if (!paintTimer) paintTimer = setTimeout(paint, 120);
+    });
+    clearTimeout(paintTimer);
+    feed(live, true);
     const cm = text.match(/<chapter>\s*([a-z0-9]+)\s*<\/chapter>/i);
     if (cm && chapterById(session.subject, cm[1].trim())) setChapter(cm[1].trim(), false);
     text = text.replace(/<chapter>[\s\S]*?<\/chapter>/g, "").trim();
@@ -971,8 +1041,9 @@ async function teacherTurn() {
     thinking.remove();
     addMsg(text, "t", t.name);
     busy = false; setBusy();
-    speak(text, t, () => { if (store.get("voice", true) && !session.ended) listen(); });
+    speaker.end();
   } catch (e) {
+    clearTimeout(paintTimer); stopSpeaking();
     thinking.remove();
     session.messages.pop();            // let the student retry the last message
     if (!session.messages.length) session.messages.push({ role: "user", content: START });
@@ -1086,74 +1157,154 @@ function pickVoice(t) {
 const elevenVoiceFor = t => (store.get("eleven_voices", {})[t.key] || t.elevenVoiceId || "").trim();
 const elevenReady = t => !!(prefs().eleven && (SERVER || store.get("eleven_key", "")) && elevenVoiceFor(t));
 let elevenWarned = false;
-async function speakEleven(text, t, my, done, fallback) {
-  const parts = (text.match(/[^.!?]+[.!?]*/g) || [text]).reduce((acc, x) => {
-    if (acc.length && (acc[acc.length - 1] + x).length < 2400) acc[acc.length - 1] += x; else acc.push(x);
-    return acc;
-  }, []);
-  try {
-    for (let i = 0; i < parts.length; i++) {
-      addUsage(null, parts[i].trim().length);
-      const voiceBody = { text: parts[i].trim(), model_id: CONFIG.elevenModel,
-          voice_settings: { stability: 0.7, similarity_boost: 0.85, style: 0, use_speaker_boost: true } };   // high stability = calm
-      const r = SERVER
-        ? await api("/tts", { method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify(Object.assign({ voice_id: elevenVoiceFor(t) }, voiceBody)) })
-        : await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elevenVoiceFor(t))}?output_format=mp3_44100_128`, {
-            method: "POST",
-            headers: { "xi-api-key": store.get("eleven_key", ""), "content-type": "application/json", "accept": "audio/mpeg" },
-            body: JSON.stringify(voiceBody)
-          });
-      if (!r.ok) {
-        let m = "HTTP " + r.status;
-        try { const j = await r.json(); const d = j.detail || j; m = d.message || d.status || JSON.stringify(d); } catch {}
-        throw new Error(m);
-      }
-      const blob = await r.blob();
-      if (my !== speechToken) return;
-      const url = URL.createObjectURL(blob);
-      await new Promise((res, rej) => {
-        audioEl.onended = res; audioEl.onerror = () => rej(new Error("audio could not play"));
-        audioEl.src = url; audioEl.play().catch(rej);
+/* ---- Speaking while the reply is still arriving ----
+   The teacher's words are spoken sentence by sentence as soon as each sentence is complete.
+   ElevenLabs audio for the next part is fetched while the current part plays, so there is
+   no long silence; if ElevenLabs fails, the device voice takes over for the rest. */
+const cleanSpeech = s => s.replace(/```[\s\S]*?```/g, " Please look at the code on your screen. ")
+  .replace(/[*#_`>]/g, " ").replace(/\s+/g, " ").trim();
+async function elevenAudio(t, text) {
+  addUsage(null, text.length);
+  const voiceBody = { text, model_id: CONFIG.elevenModel,
+    voice_settings: { stability: 0.7, similarity_boost: 0.85, style: 0, use_speaker_boost: true } };   // high stability = calm
+  const r = SERVER
+    ? await api("/tts", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(Object.assign({ voice_id: elevenVoiceFor(t) }, voiceBody)) })
+    : await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elevenVoiceFor(t))}?output_format=mp3_44100_128`, {
+        method: "POST",
+        headers: { "xi-api-key": store.get("eleven_key", ""), "content-type": "application/json", "accept": "audio/mpeg" },
+        body: JSON.stringify(voiceBody)
       });
-      URL.revokeObjectURL(url);
-      if (my !== speechToken) return;
-    }
-    done && done();
-  } catch (e) {
-    if (my !== speechToken) return;
-    if (!elevenWarned) { elevenWarned = true; addInfo(`🔈 ElevenLabs voice not available (${e.message}). Using the device's Indian English voice.`); }
-    fallback();
+  if (!r.ok) {
+    let m = "HTTP " + r.status;
+    try { const j = await r.json(); const d = j.detail || j; m = d.message || d.status || JSON.stringify(d); } catch {}
+    throw new Error(m);
   }
+  return r.blob();
 }
-
-function speak(text, t, done) {
-  if (!store.get("voice", true)) { done && done(); return; }
+function playBlob(blob) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(blob);
+    let settled = false;
+    const done = (ok, err) => { if (settled) return; settled = true; audioEl.onended = audioEl.onerror = null; URL.revokeObjectURL(url); ok ? res() : rej(err); };
+    audioEl.onended = () => done(true);
+    audioEl.onerror = () => done(false, new Error("audio could not play"));
+    audioEl.src = url; audioEl.play().catch(e => done(false, e));
+  });
+}
+function speakDeviceAsync(text, t, alive) {
+  return new Promise(res => {
+    if (!("speechSynthesis" in window)) return res();
+    const parts = (text.match(/[^.!?]+[.!?]*/g) || [text]).reduce((acc, x) => {
+      if (acc.length && (acc[acc.length - 1] + x).length < 180) acc[acc.length - 1] += x; else acc.push(x);
+      return acc;
+    }, []);
+    const voice = pickVoice(t);
+    let i = 0;
+    const next = () => {
+      if (!alive()) return res();
+      if (i >= parts.length) return res();
+      const u = new SpeechSynthesisUtterance(parts[i++].trim());
+      u.lang = voice ? voice.lang.replace("_", "-") : "en-IN"; if (voice) u.voice = voice;   // en-IN = Indian English
+      u.rate = t.rate; u.pitch = t.pitch;
+      u.onend = next; u.onerror = next;
+      speechSynthesis.speak(u);
+    };
+    next();
+  });
+}
+function makeSpeaker(t, onAllDone) {
   stopSpeaking();
-  const my = speechToken;
-  const clean = spokenPart(text).replace(/```[\s\S]*?```/g, " Please look at the code on your screen. ")
-                    .replace(/[*#_`>]/g, " ").replace(/\s+/g, " ").trim();
-  if (elevenReady(t)) { speakEleven(clean, t, my, done, () => speakDevice(clean, t, my, done)); return; }
-  speakDevice(clean, t, my, done);
-}
-function speakDevice(clean, t, my, done) {
-  if (!("speechSynthesis" in window)) { done && done(); return; }
-  const chunks = (clean.match(/[^.!?]+[.!?]*/g) || [clean]).reduce((acc, s) => {
-    if (acc.length && (acc[acc.length - 1] + s).length < 180) acc[acc.length - 1] += s; else acc.push(s);
-    return acc;
-  }, []);
-  const voice = pickVoice(t);
-  let i = 0;
-  const next = () => {
-    if (my !== speechToken) return;
-    if (i >= chunks.length) { done && done(); return; }
-    const u = new SpeechSynthesisUtterance(chunks[i++].trim());
-    u.lang = voice ? voice.lang.replace("_", "-") : "en-IN"; if (voice) u.voice = voice;   // en-IN = Indian English
-    u.rate = t.rate; u.pitch = t.pitch;
-    u.onend = next; u.onerror = next;
-    speechSynthesis.speak(u);
+  const my = speechToken, alive = () => my === speechToken;
+  const voiceOn = store.get("voice", true);
+  let failed = !elevenReady(t), buf = "", ended = false, idx = 0, playing = false, doneCalled = false;
+  const chunks = [];
+  const finish = () => {
+    if (!doneCalled && alive() && ended && !playing && idx >= chunks.length) { doneCalled = true; onAllDone && onAllDone(); }
   };
-  next();
+  const fetchFor = c => { if (!failed && !c.audio) { c.audio = elevenAudio(t, c.text); c.audio.catch(() => {}); } return c.audio; };
+  async function pump() {
+    if (!alive() || playing) return;
+    if (idx >= chunks.length && cleanSpeech(buf)) return flush(true);   // voice caught up: say what is waiting now
+    if (idx >= chunks.length) return finish();
+    playing = true;
+    const c = chunks[idx];
+    try {
+      if (!failed) {
+        const blob = await fetchFor(c);
+        if (chunks[idx + 1]) fetchFor(chunks[idx + 1]);          // get the next part ready while this one plays
+        if (!alive()) return;
+        await playBlob(blob);
+      } else {
+        await speakDeviceAsync(c.text, t, alive);
+      }
+      idx++;
+    } catch (e) {
+      if (!alive()) return;
+      if (!failed) {
+        failed = true;
+        if (!elevenWarned) { elevenWarned = true; addInfo(`🔈 ElevenLabs voice not available (${e.message}). Using the device's Indian English voice.`); }
+      } else idx++;
+    }
+    playing = false;
+    pump();
+  }
+  const flush = force => {
+    const text = cleanSpeech(buf);
+    if (!text) { buf = ""; return; }
+    // the first sentence goes out at once; after that, a few sentences at a time sound more natural
+    if (force || chunks.length === 0 || text.length >= 160) {
+      chunks.push({ text }); buf = "";
+      if (chunks.length - idx <= 2) fetchFor(chunks[chunks.length - 1]);
+      pump();
+    }
+  };
+  return {
+    add(text) { if (!voiceOn) return; buf += " " + text; flush(false); },
+    end() {
+      ended = true;
+      if (!voiceOn) { if (!doneCalled) { doneCalled = true; onAllDone && onAllDone(); } return; }
+      flush(true); pump(); finish();
+    }
+  };
+}
+/* Picks out the spoken sentences from a reply that is still arriving: boards, drawings, code and
+   hidden tags are skipped, and a sentence is spoken only once it is complete. */
+function makeSpeechFeeder(speaker) {
+  let pos = 0;
+  const TAG = "board|draw|student_name|chapter|lesson_plan|exam_result";
+  const blockStart = new RegExp(`^(<(${TAG})\\b|\`\`\`)`);
+  const nextBlock = new RegExp(`<(${TAG})\\b|\`\`\`|<[a-z_]*$`);           // also a tag still being written
+  const whole = new RegExp(`^<(${TAG})\\b[^>]*>[\\s\\S]*?<\\/\\1>`);
+  return (raw, final) => {
+    while (pos < raw.length) {
+      const rest = raw.slice(pos);
+      const ws = rest.match(/^\s+/); if (ws) { pos += ws[0].length; continue; }
+      if (blockStart.test(rest)) {
+        const tag = rest.match(whole) || rest.match(/^```[\s\S]*?```/);
+        if (tag) { if (tag[0].startsWith("```")) speaker.add("Please look at the code on your screen."); pos += tag[0].length; continue; }
+        if (!final) return;                  // wait until the board or drawing is complete
+        pos = raw.length; return;            // an unfinished block at the very end: nothing to say
+      }
+      const found = rest.slice(1).search(nextBlock);
+      const stop = found === -1 ? -1 : found + 1;
+      const seg = stop === -1 ? rest : rest.slice(0, stop);
+      let take = seg;
+      if (stop === -1 && !final) {          // still arriving: only complete sentences
+        const m = seg.match(/^[\s\S]*[.!?:](?=\s)/);
+        if (!m) return;
+        take = m[0];
+      }
+      pos += take.length;
+      speaker.add(take.replace(/</g, " less than ").replace(/>/g, " greater than "));
+    }
+  };
+}
+// Older single-call form, used by the voice preview buttons in Settings.
+function speak(text, t, done) {
+  const sp = makeSpeaker(t, done);
+  makeSpeechFeeder(sp)(text, true);
+  sp.end();
 }
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
