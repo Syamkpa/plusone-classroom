@@ -33,6 +33,15 @@ The whole portal is one file, `index.html`. It runs on GitHub Pages with no serv
 
 ---
 
+## Keeping costs low
+- **Claude prompt caching:** the teacher instructions, the chapter list, the textbook chapter, Sandra's learning record and the class so far are sent as cached blocks. After the first reply, Claude bills these at about a tenth of the normal input price. The cache lasts about 5 minutes between replies.
+- **No changing text up front:** the class clock travels inside Sandra's messages, so the cached part stays the same all class. The teacher's own drawings are kept in the class history as a short label, not the full drawing.
+- **Cheaper model for bookkeeping:** the learning record after each class is written with Claude Haiku (`CONFIG.recordModel`). Teaching stays on Sonnet.
+- **ElevenLabs Flash v2.5:** 0.5 credit per character instead of 1 (`CONFIG.elevenModel`).
+- **Free voices switch:** Settings ⚙︎ → ElevenLabs voices → turn off to use the free device voices for everyone.
+- **Usage this month:** Settings ⚙︎ shows Claude replies, tokens and ElevenLabs characters. Exact bills are in console.anthropic.com → Usage and elevenlabs.io → Usage.
+- **Spending limits (recommended):** set a monthly limit in console.anthropic.com → Settings → Limits, and a credit limit on the ElevenLabs key (API keys → Edit → Usage limits).
+
 ## Sign in with Google (recommended)
 With the **classroom server** set up, nobody is asked for API keys. Sandra just signs in with her Gmail on any device, and her learning record and the textbooks follow her everywhere. Only Gmail addresses you approve can get in. See **[server/README.md](server/README.md)** for the one-time setup (Google Cloud + Cloudflare, both free).
 

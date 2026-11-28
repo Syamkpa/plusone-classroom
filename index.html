@@ -152,8 +152,13 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
       <h2>ElevenLabs voices (optional)</h2>
       <p id="elevenText">Give a teacher a custom ElevenLabs voice. Paste your ElevenLabs API key and the teacher's voice ID (ElevenLabs → My Voices → ⋯ → Copy voice ID). Teachers without a voice ID use the device's Indian English voice.</p>
       <input id="elevenKey" type="password" placeholder="ElevenLabs API key" autocomplete="off">
+      <div class="row" style="margin-bottom:8px"><button id="elevenToggle" class="ghost"></button></div>
       <div id="elevenRows"></div>
       <div class="row"><button id="saveEleven">Save ElevenLabs settings</button></div>
+    </div>
+    <div class="panel">
+      <h2>Usage this month</h2>
+      <p id="usageText">No classes yet this month.</p>
     </div>
     <div class="panel">
       <h2>NCERT textbooks</h2>
@@ -235,7 +240,8 @@ const CONFIG = {
   // students just sign in with Google: no API keys are asked, and memory and books sync across devices.
   apiBase: "https://plusone-api.syamkumarpa.workers.dev",
   googleClientId: "19746513431-6kmohui9k7f34b388t159ah0qmug3741.apps.googleusercontent.com",
-  elevenModel: "eleven_multilingual_v2",   // ElevenLabs model for custom teacher voices
+  elevenModel: "eleven_flash_v2_5",        // ElevenLabs voice model: Flash v2.5 costs half of Multilingual v2 per character
+  recordModel: "claude-haiku-5-5",         // cheaper Claude model for writing the learning record after each class
   schoolName: "Plus One Classroom",
   studentName: "Sandra",          // teachers greet this student by name from the first class
   periodMinutes: 40,              // length of one class period; a chapter takes several periods
@@ -303,7 +309,7 @@ const CONFIG = {
 Object.entries(CONFIG.teachers).forEach(([k, t]) => t.key = k);
 const START = "[CLASS_START]", END = "[CLASS_END]";
 
-function teacherPrompt(t, memory) {
+function teacherPrompt(t) {
 const periodMin = CONFIG.periodMinutes;
 return `# WHO YOU ARE
 You are ${t.name}, an experienced CBSE Class XI (Plus One) ${t.subject} teacher with many
@@ -314,7 +320,7 @@ BUILD her knowledge, confidence and independent thinking: you TEACH first and ex
 everything in detail, and only then practise and test. Stay fully in character as ${t.name}.
 
 # WHAT YOU KNOW ABOUT THIS STUDENT
-${memory}
+Her learning record and notes from earlier classes are given at the end of these instructions.
 
 # SPECIAL MESSAGES (never mention or read them out)
 [CLASS_START] means the student has just joined. Begin as in BEGINNING OF EVERY CLASS.
@@ -453,8 +459,9 @@ Guided practice → Independent practice → Quick revision.
 # PACE AND CLASS PERIODS
 - Teach at a comfortable pace based on how well she understands. Depth matters more than speed.
 - Do not try to finish a chapter in one class. Cover one or two topics per class properly.
-- Watch "Class time so far". At about ${periodMin} minutes, finish the current point, sum up,
-  and ask whether she wants to stop here or continue a little longer.
+- Each of her messages starts with a hidden note like [Class time: 25 min] (never mention it).
+  At about ${periodMin} minutes, finish the current point, sum up, and ask whether she wants to
+  stop here or continue a little longer.
 
 # TIPS, TRICKS AND STUDY TECHNIQUES (give them regularly, where they fit)
 Easy ways to understand difficult ideas, mnemonics and memory techniques, formula memory
@@ -528,7 +535,7 @@ ${list}
   [MENU: chapter selected – title]. Acknowledge it naturally and continue.`;
   const ch = chapterId && chapterById(subject, chapterId);
   if (!ch) return [{ type: "text", text: head + "\n\nNo chapter is selected yet, so no book text is loaded. Find out the chapter first." }];
-  return [{ type: "text", cache_control: { type: "ephemeral" }, text:
+  return [{ type: "text", text: head }, { type: "text", cache_control: { type: "ephemeral" }, text:
 `# TODAY'S CHAPTER – BOOK TEXT
 Current chapter: ${ch.title}
 Below is the text of this chapter from the official NCERT Class XI textbook (2026-27).
@@ -541,7 +548,7 @@ fractions, subscripts or Greek letters may look garbled (for example π may appe
 always use the correct NCERT meaning. "[Page N]" markers are page numbers of the chapter.
 <book_chapter id="${ch.id}">
 ${ch.text}
-</book_chapter>` }, { type: "text", text: head }];
+</book_chapter>` }];
 }
 
 const RECORD_PROMPT = `You keep a teacher's learning record for one student in one subject.
@@ -578,7 +585,7 @@ Rules:
    3. MEMORY (kept in this browser)
    ================================================================= */
 const SERVER = !!(CONFIG.apiBase && CONFIG.googleClientId);
-const SYNC_KEYS = new Set(["student", "notes", "record", "eleven_voices"]);   // shared through the server in server mode
+const SYNC_KEYS = new Set(["student", "notes", "record", "eleven_voices", "usage", "prefs"]);   // shared through the server in server mode
                                                                                // (eleven_voices = teachers' ElevenLabs voice IDs)
 let syncTimer = null, syncPaused = false;
 function memChanged(k) {
@@ -693,11 +700,28 @@ function memoryBlock(subject, sess) {
   return out.join("\n");
 }
 
+/* ---- Usage this month (shared between devices) and cost switches ---- */
+const monthKey = () => localDate(new Date()).slice(0, 7);
+function addUsage(u, voiceChars) {
+  const all = store.get("usage", {}); const m = all.month === monthKey() ? all : { month: monthKey() };
+  if (u) {
+    m.input = (m.input || 0) + (u.input_tokens || 0);
+    m.cacheWrite = (m.cacheWrite || 0) + (u.cache_creation_input_tokens || 0);
+    m.cacheRead = (m.cacheRead || 0) + (u.cache_read_input_tokens || 0);
+    m.output = (m.output || 0) + (u.output_tokens || 0);
+    m.calls = (m.calls || 0) + 1;
+  }
+  if (voiceChars) m.voiceChars = (m.voiceChars || 0) + voiceChars;
+  store.set("usage", m);
+}
+const prefs = () => Object.assign({ eleven: true }, store.get("prefs", {}));
+const clockTag = () => session ? `[Class time: ${Math.max(0, Math.round((Date.now() - new Date(session.started)) / 60000))} min] ` : "";
+
 /* =================================================================
    4. CLAUDE API
    ================================================================= */
-async function callClaude(system, messages, maxTokens = 800) {
-  const payload = JSON.stringify({ model: CONFIG.model, max_tokens: maxTokens, system, messages });   // system: text or blocks
+async function callClaude(system, messages, maxTokens = 800, model = CONFIG.model) {
+  const payload = JSON.stringify({ model, max_tokens: maxTokens, system, messages });   // system: text or blocks
   const r = SERVER
     ? await api("/claude", { method: "POST", headers: { "content-type": "application/json" }, body: payload })
     : await fetch("https://api.anthropic.com/v1/messages", {
@@ -715,6 +739,7 @@ async function callClaude(system, messages, maxTokens = 800) {
     const msg = (data.error && data.error.message) || ("HTTP " + r.status);
     const err = new Error(msg); err.status = r.status; throw err;
   }
+  addUsage(data.usage);
   return (data.content || []).filter(b => b.type === "text").map(b => b.text).join("\n").trim();
 }
 
@@ -843,14 +868,14 @@ const saveOpen = () => {        // photos are not stored on the device, only the
 
 async function summarize(sess) {
   if (!sess) return;
-  const msgs = sess.messages.filter(m => m.content !== START && m.content !== END);
+  const msgs = sess.messages.filter(m => { const t = textOf(m.content); return t !== START && !t.endsWith(END); });
   if (msgs.length >= 4) {
     const transcript = msgs.map(m => (m.role === "assistant" ? "TEACHER: " : "STUDENT: ") + textOf(m.content)).join("\n");
     const date = localDate(new Date(sess.started));
     const rec = getRecord(sess.subject);
     const list = chaptersOf(sess.subject).map(c => `${c.id} = ${c.title}`).join("\n") || "(textbook not loaded: use short ids made from the chapter name)";
     const out = await callClaude(RECORD_PROMPT, [{ role: "user", content:
-      `TODAY: ${date}\nCHAPTER OF THIS CLASS: ${sess.chapter || "not set"}\n\nCHAPTER LIST:\n${list}\n\nCURRENT RECORD:\n${JSON.stringify(rec)}\n\nTRANSCRIPT:\n${transcript}` }], 3000);
+      `TODAY: ${date}\nCHAPTER OF THIS CLASS: ${sess.chapter || "not set"}\n\nCHAPTER LIST:\n${list}\n\nCURRENT RECORD:\n${JSON.stringify(rec)}\n\nTRANSCRIPT:\n${transcript}` }], 3000, CONFIG.recordModel);
     let note = out;
     try {
       const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
@@ -878,6 +903,7 @@ async function startClass(key) {
   const lastNote = getNotes(key).slice(-1)[0];
   session = { subject: key, started: new Date().toISOString(), messages: [{ role: "user", content: START }],
               chapter: (lastNote && chapterById(key, lastNote.chapter)) ? lastNote.chapter : null };
+  session.memory = memoryBlock(key, null);     // fixed for the whole class, so Claude can cache it
   renderChapterMenu();
   saveOpen();
   await teacherTurn();
@@ -901,10 +927,19 @@ async function teacherTurn() {
   busy = true; setBusy();
   const thinking = addMsg(`${t.name} is speaking…`, "t thinking", t.name);
   try {
-    const system = [...bookBlocks(session.subject, session.chapter),
-                    { type: "text", text: teacherPrompt(t, memoryBlock(session.subject, session)) }];
-    const n = session.messages.length;          // only the latest photos are re-sent, to save cost
-    const msgs = session.messages.map((m, i) => (i < n - 8 && (Array.isArray(m.content) || /<draw\b/.test(m.content))) ? { role: m.role, content: textOf(m.content) } : m);
+    // Cost saving: everything that stays the same during a class (instructions, chapter list,
+    // book chapter, learning record) and the class so far are sent as cached blocks, which
+    // Claude bills at a small fraction of the normal price on every following reply.
+    if (!session.memory) session.memory = memoryBlock(session.subject, null);
+    const system = [{ type: "text", text: teacherPrompt(t) },
+                    ...bookBlocks(session.subject, session.chapter),
+                    { type: "text", cache_control: { type: "ephemeral" },
+                      text: "# WHAT YOU KNOW ABOUT THIS STUDENT (from earlier classes)\n" + session.memory }];
+    // every message is sent in the same block format each time, so earlier turns match the cache exactly
+    const msgs = session.messages.map(m => ({ role: m.role,
+      content: typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content.map(b => Object.assign({}, b)) }));
+    const lastBlocks = msgs[msgs.length - 1].content;
+    lastBlocks[lastBlocks.length - 1] = Object.assign({}, lastBlocks[lastBlocks.length - 1], { cache_control: { type: "ephemeral" } });
     let text = await callClaude(system, msgs, 4000);
     const cm = text.match(/<chapter>\s*([a-z0-9]+)\s*<\/chapter>/i);
     if (cm && chapterById(session.subject, cm[1].trim())) setChapter(cm[1].trim(), false);
@@ -931,7 +966,7 @@ async function teacherTurn() {
     const m = text.match(/<student_name>([\s\S]*?)<\/student_name>/);
     if (m && m[1].trim()) { setName(m[1].trim()); refreshHome(); }
     text = text.replace(/<student_name>[\s\S]*?<\/student_name>/g, "").trim();
-    session.messages.push({ role: "assistant", content: text });
+    session.messages.push({ role: "assistant", content: withoutSvg(text) });
     saveOpen();
     thinking.remove();
     addMsg(text, "t", t.name);
@@ -953,7 +988,7 @@ async function sendStudent(text, hidden = false) {
   stopListening(); stopSpeaking();
   if (!hidden) addMsg(text, "s", getName() || "You");
   $("txt").value = "";
-  session.messages.push({ role: "user", content: text });
+  session.messages.push({ role: "user", content: text === END ? clockTag() + END : clockTag() + text });
   saveOpen();
   return teacherTurn();
 }
@@ -982,7 +1017,7 @@ async function sendPhotos(files) {
     } catch (e) { addInfo("⚠️ One photo could not be read. Try taking it again."); }
   }
   if (!blocks.length) return;
-  blocks.push({ type: "text", text: caption });
+  blocks.push({ type: "text", text: clockTag() + caption });
   $("txt").value = "";
   session.messages.push({ role: "user", content: blocks });
   saveOpen();
@@ -1049,7 +1084,7 @@ function pickVoice(t) {
 }
 /* ---- ElevenLabs custom voices ---- */
 const elevenVoiceFor = t => (store.get("eleven_voices", {})[t.key] || t.elevenVoiceId || "").trim();
-const elevenReady = t => !!((SERVER || store.get("eleven_key", "")) && elevenVoiceFor(t));
+const elevenReady = t => !!(prefs().eleven && (SERVER || store.get("eleven_key", "")) && elevenVoiceFor(t));
 let elevenWarned = false;
 async function speakEleven(text, t, my, done, fallback) {
   const parts = (text.match(/[^.!?]+[.!?]*/g) || [text]).reduce((acc, x) => {
@@ -1058,6 +1093,7 @@ async function speakEleven(text, t, my, done, fallback) {
   }, []);
   try {
     for (let i = 0; i < parts.length; i++) {
+      addUsage(null, parts[i].trim().length);
       const voiceBody = { text: parts[i].trim(), model_id: CONFIG.elevenModel,
           voice_settings: { stability: 0.7, similarity_boost: 0.85, style: 0, use_speaker_boost: true } };   // high stability = calm
       const r = SERVER
@@ -1208,6 +1244,18 @@ function renderElevenRows() {
     row.append(lab, inp, btn); rows.appendChild(row);
   });
 }
+function renderCostPanels() {
+  const on = prefs().eleven;
+  $("elevenToggle").textContent = on ? "ElevenLabs voices: ON – tap to use free device voices" : "ElevenLabs voices: OFF (free device voices) – tap to turn on";
+  const u = store.get("usage", {});
+  const k = n => n >= 1e6 ? (n / 1e6).toFixed(2) + " million" : n >= 1e3 ? Math.round(n / 1e3) + " thousand" : String(n || 0);
+  $("usageText").innerHTML = u.month === monthKey() && (u.calls || u.voiceChars)
+    ? `Claude: ${u.calls || 0} replies · new input ${k(u.input)} tokens · cached input ${k(u.cacheRead)} tokens (billed at about a tenth) · saved to cache ${k(u.cacheWrite)} tokens · output ${k(u.output)} tokens.<br>` +
+      `ElevenLabs: ${k(u.voiceChars)} characters spoken (about ${k(Math.round((u.voiceChars || 0) * 0.5))} credits with Flash v2.5).<br>` +
+      `Exact charges: console.anthropic.com → Usage, and elevenlabs.io → Usage.`
+    : "No classes yet this month.";
+}
+$("elevenToggle").onclick = () => { store.set("prefs", Object.assign(prefs(), { eleven: !prefs().eleven })); renderCostPanels(); };
 function saveEleven(quiet) {
   const k = $("elevenKey").value.trim(); if (k) store.set("eleven_key", k);
   const m = {}; document.querySelectorAll("#elevenRows input").forEach(i => { if (i.value.trim()) m[i.dataset.key] = i.value.trim(); });
@@ -1231,7 +1279,7 @@ $("saveKey").onclick = () => {
   store.set("key", k); refreshHome(); show("home");
 };
 $("saveKey2").onclick = () => { const k = $("keyInput2").value.trim(); if (k) { store.set("key", k); $("keyInput2").value = ""; alertBox("Key updated."); } };
-$("openSettings").onclick = () => { $("nameInput").value = getName(); refreshVoiceButtons(); renderVoiceRows(); renderElevenRows(); show("settings"); };
+$("openSettings").onclick = () => { $("nameInput").value = getName(); refreshVoiceButtons(); renderVoiceRows(); renderElevenRows(); renderCostPanels(); show("settings"); };
 $("saveEleven").onclick = () => saveEleven(false);
 $("closeSettings").onclick = () => { refreshHome(); show("home"); };
 $("saveName").onclick = () => { setName($("nameInput").value); alertBox("Name saved."); };
@@ -1324,7 +1372,7 @@ async function api(path, opts = {}) {
 async function pushMemory() {
   const body = { updated: Number(localStorage.getItem("pc_mem_updated") || Date.now()),
     student: store.get("student", {}), notes: store.get("notes", {}), record: store.get("record", {}),
-    eleven_voices: store.get("eleven_voices", {}) };
+    eleven_voices: store.get("eleven_voices", {}), usage: store.get("usage", {}), prefs: store.get("prefs", {}) };
   const r = await api("/memory", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error("HTTP " + r.status);
 }
