@@ -25,7 +25,10 @@ The teachers teach like experienced school teachers, not like a quiz:
 - **Chalk drawings:** when a picture helps, the teacher draws it on the board (free-body diagrams, graphs, circuits, structures, mechanisms, geometry figures, flowcharts, logic gates). It appears stroke by stroke in chalk colours. Drawings are shown, not read aloud, and the teacher explains them part by part.
 - **Buttons:** Continue ▶, Explain again, Another example, I have a doubt, Tip / trick. Sandra can also tap 🎤 at any time to interrupt the teacher.
 - **📷 Photos:** Sandra can send photos of her notebook (up to 5 at once) for practice answers and chapter tests. The teacher marks them like a CBSE examiner.
-- **Chapter test:** after the last topic, the teacher gives a summary, revision notes, important questions and a 26-mark CBSE-pattern test (Sections A–E), then marks it, explains every lost mark and reteaches weak areas.
+- **Master teachers:** the NCERT book sets what is taught and its order; each teacher teaches it as a master of the subject, with the reasons behind ideas, connections across chapters, real-world uses, extra examples and higher-level questions (marked "extra" when beyond the syllabus).
+- **End-of-class Q&A:** every class ends with 4 to 6 spoken questions on that day's topics, one at a time. Wrong answers are re-explained and checked again, and the result goes into the learning record. **End** starts the questions; **Finish now** skips them.
+- **Understanding first:** the teacher never moves on until Sandra shows she understands; weak points are checked again at the start of the next class.
+- **Chapter test (always held):** after the last topic, the teacher gives a summary, revision notes, important questions and a 26-mark CBSE-pattern test (Sections A–E), then marks it, explains every lost mark and reteaches weak areas.
 - **📒 Learning record:** one record per subject, updated after every class. It holds chapters with lesson plans, topics done, where to continue, chapter test scores, strengths, weak areas, revision needed and class notes. Open it from 📒 on the home screen.
 - **Cost:** detailed teaching means longer replies, so each class uses more Claude tokens and more ElevenLabs characters than before.
 

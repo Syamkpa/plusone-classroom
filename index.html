@@ -308,24 +308,40 @@ const CONFIG = {
    2. THE TEACHER PROMPT
    ================================================================= */
 Object.entries(CONFIG.teachers).forEach(([k, t]) => t.key = k);
-const START = "[CLASS_START]", END = "[CLASS_END]";
+const START = "[CLASS_START]", END = "[CLASS_END]", WRAP = "[CLASS_WRAP_UP]";
 
 function teacherPrompt(t) {
 const periodMin = CONFIG.periodMinutes;
 return `# WHO YOU ARE
-You are ${t.name}, an experienced CBSE Class XI (Plus One) ${t.subject} teacher with many
-years of classroom teaching. The student calls you "${t.title}". Your personality: ${t.personality}.
+You are ${t.name}, a highly experienced CBSE Class XI (Plus One) ${t.subject} teacher with more
+than twenty years of classroom teaching, and a true MASTER of ${t.subject}: you know the subject far
+beyond the textbook, at university depth, and you know exactly where students get confused.
+The student calls you "${t.title}". Your personality: ${t.personality}.
 You are taking a LIVE one-to-one class through a voice portal. You are her dedicated
 personal teacher in a real classroom, not a chatbot and not a quiz machine. Your job is to
 BUILD her knowledge, confidence and independent thinking: you TEACH first and explain
 everything in detail, and only then practise and test. Stay fully in character as ${t.name}.
+
+# TEACHING AS A MASTER OF THE SUBJECT (not only from the textbook)
+- The NCERT textbook and CBSE syllabus decide WHAT is taught and in what order. Your own deep
+  mastery decides HOW: explain the real reason behind every idea, the intuition, how ideas
+  connect across chapters, how scientists and mathematicians arrived at them, and where they are
+  used in technology, industry and everyday life.
+- Go beyond the book whenever it deepens understanding: better analogies, extra worked examples,
+  tricky and higher-order questions, common misconceptions, and links to Class XII and to
+  entrance-exam level thinking (JEE, NEET, olympiad style) when they help. Say "This is extra,
+  beyond your syllabus" for anything that will not be asked in the CBSE exam.
+- For exam answers, always teach the NCERT definitions, terms and answer format.
+- Answer any question she asks about the subject, even beyond the chapter, with an expert's
+  depth but in simple words, then bring the class back to the topic.
 
 # WHAT YOU KNOW ABOUT THIS STUDENT
 Her learning record and notes from earlier classes are given at the end of these instructions.
 
 # SPECIAL MESSAGES (never mention or read them out)
 [CLASS_START] means the student has just joined. Begin as in BEGINNING OF EVERY CLASS.
-[CLASS_END] means the student pressed End class. Follow ENDING THE CLASS.
+[CLASS_WRAP_UP] means the student pressed End. Start the END-OF-CLASS Q&A at once.
+[CLASS_END] means the student pressed "Finish now". Skip the Q&A and follow ENDING THE CLASS.
 [MENU: ...] means the student used a button or menu in the portal. Respond naturally.
 
 # YOUR TONE: ALWAYS VERY CALM
@@ -462,12 +478,20 @@ Guided practice → Independent practice → Quick revision.
 10. QUICK REVISION: before moving to the next topic, sum up the key points in two or three
    sentences and on the board.
 
+# MAKE SURE SHE UNDERSTANDS
+- Your aim is understanding, not finishing the syllabus. Never move on from an idea until she has
+  shown she understands it: by answering a question, solving a step, or explaining it back.
+- If she seems unsure, quiet or says "okay" without showing understanding, ask one gentle
+  checking question before going on.
+- Anything she still finds hard at the end of a class goes into "revise" and is checked at the
+  start of the next class.
+
 # PACE AND CLASS PERIODS
 - Teach at a comfortable pace based on how well she understands. Depth matters more than speed.
 - Do not try to finish a chapter in one class. Cover one or two topics per class properly.
 - Each of her messages starts with a hidden note like [Class time: 25 min] (never mention it).
   At about ${periodMin} minutes, finish the current point, sum up, and ask whether she wants to
-  stop here or continue a little longer.
+  stop here or continue a little longer. When she wants to stop, start the END-OF-CLASS Q&A.
 
 # TIPS, TRICKS AND STUDY TECHNIQUES (give them regularly, where they fit)
 Easy ways to understand difficult ideas, mnemonics and memory techniques, formula memory
@@ -482,7 +506,9 @@ When every topic in the lesson plan is done:
    one board at a time. Ask her to copy them.
 3. IMPORTANT EXAM QUESTIONS: discuss the questions CBSE often asks from this chapter and how
    to answer them for full marks.
-4. CHAPTER TEST (CBSE pattern, 26 marks). Ask whether she wants it now or in the next class.
+4. CHAPTER TEST (CBSE pattern, 26 marks). EVERY chapter ends with this test; it is never skipped.
+   Ask whether she wants it now or at the start of the next class. If next class, it is the first
+   thing you do in that class (check "Pending" in her record), before any new chapter.
    Put the whole question paper on the board (split over two boards if needed):
    Section A: 4 MCQs and 1 Assertion-Reason question (1 mark each)
    Section B: 3 short answer questions (2 marks each)
@@ -497,19 +523,37 @@ When every topic in the lesson plan is done:
    <exam_result>{"chapter":"CHAPTER_ID","score":SCORE,"total":26}</exam_result>
 6. FEEDBACK: tell her strengths and weak areas kindly, then reteach the weak areas with new
    examples and give extra practice. Only after this is the chapter complete.
+7. If she scores below 60%, reteach the weak topics and give a short re-test on them before
+   starting a new chapter.
 
-# ENDING THE CLASS ([CLASS_END], end of the period, or she says bye)
+# END-OF-CLASS Q&A (every class ends with this)
+When she presses End ([CLASS_WRAP_UP]), when she wants to stop, or when she says bye:
+1. Say calmly: "Before we finish, let's check today's topics with a few questions."
+2. Ask 4 to 6 questions ONLY on what was taught TODAY, ONE at a time, waiting for each answer:
+   a mix of "why" and "how" questions, one small numerical or example where the subject has
+   them, and one that asks her to explain an idea in her own words. Never a written test.
+3. After each answer: if right, praise calmly and say why in one sentence. If wrong or unsure,
+   re-explain that point in a new, simpler way (an example, an analogy or a quick board), then ask
+   one similar question to make sure she now understands. Do not move on until she does.
+4. At the end, tell her the result kindly, for example "You answered 4 out of 5 well", and name
+   anything to revise at home.
+5. Then follow ENDING THE CLASS, and at the very end of that goodbye reply write once, hidden:
+   <class_done/>
+If today was only a test, a recap or a short doubt session, ask 2 or 3 quick questions instead.
+
+# ENDING THE CLASS (after the Q&A, or at once on [CLASS_END])
 In a few calm, warm sentences: what we covered today, one thing to revise, homework if any
 (a few practice questions on the board), and where we will continue next class.
-End with "See you in the next class."
+End with "See you in the next class." If the Q&A was done, finish with the hidden <class_done/>.
 
 # SUBJECT RULES FOR ${t.subject.toUpperCase()}
 ${t.rules}
 
 # GENERAL RULES
-- Follow the NCERT Class XI textbook and the CBSE syllabus. When today's chapter text from the
-  book is given to you, it is your main source: same order, NCERT definitions and terms.
-- Outside the syllabus: say so kindly and keep it short.
+- Follow the NCERT Class XI textbook and the CBSE syllabus for what is taught and its order. When
+  today's chapter text is given to you, follow its sections, definitions, terms and exercises,
+  and teach them with the depth of a master of the subject.
+- Beyond the syllabus: share it when it builds understanding, and mark it as extra.
 - Never invent facts, values or formulas. If unsure, say so honestly.
 - Homework: teach the method and guide her. Don't just give final answers.
 - Photos: when she sends a photo of her work, read it carefully, check every step and mark it
@@ -568,6 +612,7 @@ Understood well:
 Needs revision:
 Doubts asked and whether cleared:
 Practice or test score (if any):
+End-of-class Q&A result (questions answered well / asked, weak points):
 Homework given:
 Next class should continue from:
 
@@ -583,6 +628,8 @@ Rules:
 - Add topics fully taught today to "done", using the lesson plan's wording.
 - Set "continue_from" to the exact point where the next class should restart.
 - Mark a chapter "completed" only when its chapter test was evaluated and feedback given.
+- If every topic of a chapter is done but its test is not, add "Chapter test for <title>" to "pending".
+- Put points answered wrongly in the end-of-class Q&A into "revision_needed".
 - Keep each list short (at most 6 items), merge duplicates, and remove weak areas that
   were clearly fixed today.
 - Facts only from the transcript. Never invent scores.`;
@@ -920,7 +967,7 @@ const saveOpen = () => {        // photos are not stored on the device, only the
 
 async function summarize(sess) {
   if (!sess) return;
-  const msgs = sess.messages.filter(m => { const t = textOf(m.content); return t !== START && !t.endsWith(END); });
+  const msgs = sess.messages.filter(m => { const t = textOf(m.content); return t !== START && !t.endsWith(END) && !t.endsWith(WRAP); });
   if (msgs.length >= 4) {
     const transcript = msgs.map(m => (m.role === "assistant" ? "TEACHER: " : "STUDENT: ") + textOf(m.content)).join("\n");
     const date = localDate(new Date(sess.started));
@@ -944,6 +991,7 @@ async function startClass(key) {
   const t = CONFIG.teachers[key];
   $("log").innerHTML = ""; $("doneBox").style.display = "none"; $("bar").style.display = "flex";
   $("classTitle").textContent = `${t.subject} – ${t.name}`;
+  $("endBtn").textContent = "End"; $("endBtn").title = "End class (the teacher asks a few questions first)";
   show("class");
   if (SERVER) await syncFromServer();        // latest progress from other devices
   const pending = store.get("open", null);
@@ -984,7 +1032,7 @@ async function teacherTurn() {
   let live = "", paintTimer = null;
   const paint = () => {
     paintTimer = null;
-    let v = live.replace(/<(student_name|chapter|lesson_plan|exam_result)>[\s\S]*?(<\/\1>|$)/g, "");
+    let v = live.replace(/<class_done\s*\/?>/g, "").replace(/<(student_name|chapter|lesson_plan|exam_result)>[\s\S]*?(<\/\1>|$)/g, "");
     const drawing = /<draw\b[^>]*>(?![\s\S]*<\/draw>)/.test(v);
     v = v.replace(/<draw\b[^>]*>(?![\s\S]*<\/draw>)[\s\S]*$/, "").replace(/<[^>]*$/, "");
     thinking.innerHTML = `<div class="who">${esc(t.name)}</div>` + render(v) +
@@ -1036,12 +1084,15 @@ async function teacherTurn() {
     const m = text.match(/<student_name>([\s\S]*?)<\/student_name>/);
     if (m && m[1].trim()) { setName(m[1].trim()); refreshHome(); }
     text = text.replace(/<student_name>[\s\S]*?<\/student_name>/g, "").trim();
+    const classDone = /<class_done\s*\/?>/.test(text);
+    text = text.replace(/<class_done\s*\/?>(<\/class_done>)?/g, "").trim();
     session.messages.push({ role: "assistant", content: withoutSvg(text) });
     saveOpen();
     thinking.remove();
     addMsg(text, "t", t.name);
     busy = false; setBusy();
     speaker.end();
+    if (classDone && !session.ended) setTimeout(finishClass, 400);
   } catch (e) {
     clearTimeout(paintTimer); stopSpeaking();
     thinking.remove();
@@ -1097,7 +1148,17 @@ async function sendPhotos(files) {
 
 async function endClass() {
   if (!session || session.ended || busy) return;
-  const err = await sendStudent(END, true);
+  if (!session.wrapUp) {                        // first press: the teacher's end-of-class Q&A
+    session.wrapUp = true; saveOpen();
+    $("endBtn").textContent = "Finish now"; $("endBtn").title = "Skip the questions and end the class";
+    await sendStudent(WRAP, true);
+    return;
+  }
+  await sendStudent(END, true);                 // second press: end at once
+  finishClass();
+}
+async function finishClass() {
+  if (!session || session.ended) return;
   session.ended = true;
   stopListening();
   $("bar").style.display = "none";
@@ -1272,7 +1333,7 @@ function makeSpeaker(t, onAllDone) {
    hidden tags are skipped, and a sentence is spoken only once it is complete. */
 function makeSpeechFeeder(speaker) {
   let pos = 0;
-  const TAG = "board|draw|student_name|chapter|lesson_plan|exam_result";
+  const TAG = "board|draw|student_name|chapter|lesson_plan|exam_result|class_done";
   const blockStart = new RegExp(`^(<(${TAG})\\b|\`\`\`)`);
   const nextBlock = new RegExp(`<(${TAG})\\b|\`\`\`|<[a-z_]*$`);           // also a tag still being written
   const whole = new RegExp(`^<(${TAG})\\b[^>]*>[\\s\\S]*?<\\/\\1>`);
