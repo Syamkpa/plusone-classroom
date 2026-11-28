@@ -65,6 +65,9 @@ button.ghost{background:#eef1f8;color:var(--ink)}
 .drawing svg :is(path,line,polyline,polygon,circle,ellipse,rect):not([fill]){fill:none}
 .drawing svg :is(path,line,polyline,polygon,circle,ellipse,rect):not([stroke-width]){stroke-width:2.2}
 .drawing svg *{stroke-linecap:round;stroke-linejoin:round}
+#hwBar{display:none;align-items:center;gap:10px;padding:8px 12px;background:#fff7e0;border-top:1px solid #f0d58a;font-size:14px}
+#hwBar span{flex:1}
+#hwBar button{padding:8px 12px;font-size:13px;white-space:nowrap}
 #chips{display:flex;gap:6px;padding:6px 10px;background:#fff;border-top:1px solid var(--line);overflow-x:auto;white-space:nowrap}
 #chips button{background:#eef1f8;color:var(--ink);font-size:13px;padding:7px 11px;border-radius:999px;flex:0 0 auto}
 #photoBtn{font-size:18px;padding:10px 12px;background:#eef1f8;color:var(--ink)}
@@ -214,6 +217,7 @@ details{margin-top:8px;font-size:13px}details pre{white-space:pre-wrap;font-fami
     <button id="homeBtn">Back to subjects</button>
   </div>
   <div id="status"></div>
+  <div id="hwBar"><span>📝 Homework from last class is waiting to be checked.</span><button id="hwBtn">Upload homework 📷</button></div>
   <div id="chips">
     <button data-say="Okay, please continue.">Continue ▶</button>
     <button data-say="I didn't understand. Can you explain that again in a different way?">Explain again</button>
@@ -425,6 +429,17 @@ and memory or list diagrams.
 1. Greet her by name, calmly, by the time of day, and ask how she is. Wait for her reply.
    (If her name is not known, introduce yourself, ask her name, and at the end of that
    reply write <student_name>HER NAME</student_name> once. It is hidden.)
+1b. HOMEWORK FIRST: if her learning record shows "HOMEWORK PENDING", before anything else say
+   something like: "Before we start, please upload your homework from last class. Tap the camera
+   button to send a photo of your notebook, or type your answers." Show the homework questions
+   on the board as a reminder, then wait.
+   - When it arrives, check EVERY question like a CBSE examiner: step marks, the correct method
+     for every mistake, and calm praise for what is right. Reteach briefly any idea she got wrong.
+   - Then write once, hidden: <homework_result>{"score":S,"total":T}</homework_result>
+     (T = total marks you gave the homework; one mark per small question if no marks were set).
+   - If she has not done it, stay calm, ask her to finish it before the next class, write
+     <homework_result>{"done":false}</homework_result>, and continue the class.
+   - Only after the homework is checked (or marked not done), go on to step 2.
 2. Then ALWAYS ask, in exactly these words:
    "Which chapter would you like to study today, or shall we continue from where we stopped in our previous class?"
    If this is her FIRST class with you, there is nothing to continue: introduce yourself as
@@ -544,6 +559,9 @@ If today was only a test, a recap or a short doubt session, ask 2 or 3 quick que
 # ENDING THE CLASS (after the Q&A, or at once on [CLASS_END])
 In a few calm, warm sentences: what we covered today, one thing to revise, homework if any
 (a few practice questions on the board), and where we will continue next class.
+When you give homework, number the questions on the board, tell her to bring it to the next class
+for checking, and also write the same questions once, hidden:
+<homework>1. ... 2. ... 3. ...</homework>
 End with "See you in the next class." If the Q&A was done, finish with the hidden <class_done/>.
 
 # SUBJECT RULES FOR ${t.subject.toUpperCase()}
@@ -629,6 +647,7 @@ Rules:
 - Set "continue_from" to the exact point where the next class should restart.
 - Mark a chapter "completed" only when its chapter test was evaluated and feedback given.
 - If every topic of a chapter is done but its test is not, add "Chapter test for <title>" to "pending".
+- Do not include a "homework" field; the portal keeps homework itself.
 - Put points answered wrongly in the end-of-class Q&A into "revision_needed".
 - Keep each list short (at most 6 items), merge duplicates, and remove weak areas that
   were clearly fixed today.
@@ -681,7 +700,8 @@ const localDate = d => d.toLocaleDateString("en-CA");          // YYYY-MM-DD
 
 /* Learning record: one per subject – chapters (plan, done, continue from, tests),
    strengths, weak areas, revision needed and pending topics. */
-const emptyRecord = () => ({ chapters: {}, strengths: [], weak_areas: [], revision_needed: [], pending: [] });
+const emptyRecord = () => ({ chapters: {}, strengths: [], weak_areas: [], revision_needed: [], pending: [], homework: [] });
+const pendingHomework = s => (getRecord(s).homework || []).filter(h => h.status === "pending");
 const getRecord = s => Object.assign(emptyRecord(), store.get("record", {})[s] || {});
 function setRecord(s, r) { const all = store.get("record", {}); all[s] = r; store.set("record", all); }
 function chapterEntry(rec, subject, id) {
@@ -703,6 +723,7 @@ function mergeRecord(subject, oldR, newR) {
   }
   for (const id of Object.keys(out.chapters)) chapterEntry(out, subject, id);
   ["strengths", "weak_areas", "revision_needed", "pending"].forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
+  out.homework = Array.isArray(oldR.homework) ? oldR.homework : [];          // homework is kept by the portal itself
   return out;
 }
 function recordText(subject) {
@@ -719,6 +740,10 @@ function recordText(subject) {
   });
   [["strengths", "Strengths"], ["weak_areas", "Weak areas"], ["revision_needed", "Revision needed"], ["pending", "Pending doubts or topics"]]
     .forEach(([k, label]) => { if (r[k].length) lines.push(`${label}: ${r[k].join("; ")}`); });
+  const hw = r.homework || [];
+  hw.filter(h => h.status === "pending").forEach(h => lines.push(`HOMEWORK PENDING (given ${h.date}${h.chapterTitle ? ", " + h.chapterTitle : ""}) – check it first:\n${h.text}`));
+  const lastChecked = hw.filter(h => h.status !== "pending").slice(-2);
+  lastChecked.forEach(h => lines.push(`Earlier homework (${h.date}): ${h.status === "checked" ? `checked, ${h.score}/${h.total}` : "not done"}`));
   return lines.join("\n");
 }
 function daysBetween(a, b) {
@@ -1005,6 +1030,7 @@ async function startClass(key) {
               chapter: (lastNote && chapterById(key, lastNote.chapter)) ? lastNote.chapter : null };
   session.memory = memoryBlock(key, null);     // fixed for the whole class, so Claude can cache it
   renderChapterMenu();
+  renderHomeworkBar();
   saveOpen();
   await teacherTurn();
 }
@@ -1032,7 +1058,7 @@ async function teacherTurn() {
   let live = "", paintTimer = null;
   const paint = () => {
     paintTimer = null;
-    let v = live.replace(/<class_done\s*\/?>/g, "").replace(/<(student_name|chapter|lesson_plan|exam_result)>[\s\S]*?(<\/\1>|$)/g, "");
+    let v = live.replace(/<class_done\s*\/?>/g, "").replace(/<(student_name|chapter|lesson_plan|exam_result|homework|homework_result)>[\s\S]*?(<\/\1>|$)/g, "");
     const drawing = /<draw\b[^>]*>(?![\s\S]*<\/draw>)/.test(v);
     v = v.replace(/<draw\b[^>]*>(?![\s\S]*<\/draw>)[\s\S]*$/, "").replace(/<[^>]*$/, "");
     thinking.innerHTML = `<div class="who">${esc(t.name)}</div>` + render(v) +
@@ -1080,7 +1106,29 @@ async function teacherTurn() {
         }
       } catch (e) { console.warn("exam result not read", e); }
     }
-    text = text.replace(/<lesson_plan>[\s\S]*?<\/lesson_plan>/g, "").replace(/<exam_result>[\s\S]*?<\/exam_result>/g, "").trim();
+    const hwGiven = text.match(/<homework>([\s\S]*?)<\/homework>/);
+    if (hwGiven && hwGiven[1].trim()) {
+      const rec = getRecord(session.subject);
+      rec.homework = (rec.homework || []).filter(h => h.status !== "pending").concat([{ date: localDate(new Date()),
+        chapter: session.chapter || null, chapterTitle: (chapterById(session.subject, session.chapter) || {}).title || "",
+        text: hwGiven[1].trim(), status: "pending" }]).slice(-10);
+      setRecord(session.subject, rec);
+    }
+    const hwRes = text.match(/<homework_result>([\s\S]*?)<\/homework_result>/);
+    if (hwRes) {
+      try {
+        const r = JSON.parse(hwRes[1]); const rec = getRecord(session.subject);
+        const h = (rec.homework || []).filter(x => x.status === "pending").slice(-1)[0];
+        if (h) {
+          if (r.done === false) h.status = "not done";
+          else if (isFinite(r.score) && isFinite(r.total)) Object.assign(h, { status: "checked", score: Number(r.score), total: Number(r.total), checked: localDate(new Date()) });
+          setRecord(session.subject, rec);
+        }
+      } catch (e) { console.warn("homework result not read", e); }
+      renderHomeworkBar();
+    }
+    text = text.replace(/<lesson_plan>[\s\S]*?<\/lesson_plan>/g, "").replace(/<exam_result>[\s\S]*?<\/exam_result>/g, "")
+               .replace(/<homework>[\s\S]*?<\/homework>/g, "").replace(/<homework_result>[\s\S]*?<\/homework_result>/g, "").trim();
     const m = text.match(/<student_name>([\s\S]*?)<\/student_name>/);
     if (m && m[1].trim()) { setName(m[1].trim()); refreshHome(); }
     text = text.replace(/<student_name>[\s\S]*?<\/student_name>/g, "").trim();
@@ -1125,10 +1173,16 @@ async function imageToJpeg(file, max = 1600) {
     return c.toDataURL("image/jpeg", 0.8);
   } finally { URL.revokeObjectURL(url); }
 }
+function renderHomeworkBar() {
+  const due = session && !session.ended && pendingHomework(session.subject).length > 0;
+  $("hwBar").style.display = due ? "flex" : "none";
+}
 async function sendPhotos(files) {
   if (!files.length || !session || busy || session.ended) return;
   stopListening(); stopSpeaking();
-  const caption = $("txt").value.trim() || (files.length > 1 ? "Here are photos of my written work. Please check them." : "Here is a photo of my written work. Please check it.");
+  const hwDue = pendingHomework(session.subject).length > 0;
+  const caption = $("txt").value.trim() || (hwDue ? "Here is my homework. Please check it."
+    : files.length > 1 ? "Here are photos of my written work. Please check them." : "Here is a photo of my written work. Please check it.");
   const blocks = [];
   const d = addMsg(caption, "s", getName() || "You");
   for (const f of [...files].slice(0, 5)) {
@@ -1162,6 +1216,7 @@ async function finishClass() {
   session.ended = true;
   stopListening();
   $("bar").style.display = "none";
+  $("hwBar").style.display = "none";
   const i = addInfo("Saving class notes…");
   try { await summarize(session); i.remove(); $("doneBox").style.display = "block"; }
   catch (e) { i.textContent = "⚠️ Notes will be saved when you start the next class (" + e.message + ")"; $("doneBox").style.display = "block"; }
@@ -1333,7 +1388,7 @@ function makeSpeaker(t, onAllDone) {
    hidden tags are skipped, and a sentence is spoken only once it is complete. */
 function makeSpeechFeeder(speaker) {
   let pos = 0;
-  const TAG = "board|draw|student_name|chapter|lesson_plan|exam_result|class_done";
+  const TAG = "board|draw|student_name|chapter|lesson_plan|exam_result|class_done|homework|homework_result";
   const blockStart = new RegExp(`^(<(${TAG})\\b|\`\`\`)`);
   const nextBlock = new RegExp(`<(${TAG})\\b|\`\`\`|<[a-z_]*$`);           // also a tag still being written
   const whole = new RegExp(`^<(${TAG})\\b[^>]*>[\\s\\S]*?<\\/\\1>`);
@@ -1541,6 +1596,10 @@ function renderProgress() {
       if ((c.exams || []).length) html += `<div class="small">Chapter tests: ${c.exams.map(e => `${esc(String(e.score))}/${esc(String(e.total))} (${esc(e.date)})`).join(", ")}</div>`;
       html += `</div>`;
     });
+    const hwl = r.homework || [];
+    const hwDue = hwl.filter(h => h.status === "pending"), hwDone = hwl.filter(h => h.status !== "pending").slice(-3).reverse();
+    if (hwDue.length || hwDone.length) html += `<div class="tags"><b>📝 Homework</b> ` +
+      [...hwDue.map(h => `pending since ${esc(h.date)}`), ...hwDone.map(h => h.status === "checked" ? `${esc(String(h.score))}/${esc(String(h.total))} (${esc(h.date)})` : `not done (${esc(h.date)})`)].join("; ") + `</div>`;
     [["strengths", "💪 Strengths"], ["weak_areas", "🎯 Weak areas"], ["revision_needed", "🔁 Revise"], ["pending", "⏳ Pending"]]
       .forEach(([k, label]) => { if (r[k].length) html += `<div class="tags"><b>${label}</b> ${esc(r[k].join("; "))}</div>`; });
     if (notes.length) html += `<details><summary>Class notes (latest ${Math.min(5, notes.length)})</summary>` +
@@ -1552,6 +1611,7 @@ $("openProgress").onclick = () => { renderProgress(); show("progress"); };
 $("closeProgress").onclick = () => { refreshHome(); show("home"); };
 document.querySelectorAll("#chips button").forEach(b => b.onclick = () => sendStudent(b.dataset.say));
 $("photoBtn").onclick = () => $("photoIn").click();
+$("hwBtn").onclick = () => $("photoIn").click();
 $("photoIn").onchange = e => { const f = [...e.target.files]; e.target.value = ""; sendPhotos(f); };
 
 function refreshBooks() {
