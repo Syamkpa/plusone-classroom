@@ -578,7 +578,8 @@ Rules:
    3. MEMORY (kept in this browser)
    ================================================================= */
 const SERVER = !!(CONFIG.apiBase && CONFIG.googleClientId);
-const SYNC_KEYS = new Set(["student", "notes", "record"]);     // shared through the server in server mode
+const SYNC_KEYS = new Set(["student", "notes", "record", "eleven_voices"]);   // shared through the server in server mode
+                                                                               // (eleven_voices = teachers' ElevenLabs voice IDs)
 let syncTimer = null, syncPaused = false;
 function memChanged(k) {
   if (!SERVER || syncPaused || !SYNC_KEYS.has(k)) return;
@@ -1322,7 +1323,8 @@ async function api(path, opts = {}) {
 }
 async function pushMemory() {
   const body = { updated: Number(localStorage.getItem("pc_mem_updated") || Date.now()),
-    student: store.get("student", {}), notes: store.get("notes", {}), record: store.get("record", {}) };
+    student: store.get("student", {}), notes: store.get("notes", {}), record: store.get("record", {}),
+    eleven_voices: store.get("eleven_voices", {}) };
   const r = await api("/memory", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error("HTTP " + r.status);
 }
@@ -1333,11 +1335,19 @@ async function syncFromServer() {          // the newest copy wins: server or th
     const localUpdated = Number(localStorage.getItem("pc_mem_updated") || 0);
     const hasLocal = !!(localStorage.getItem("pc_notes") || localStorage.getItem("pc_record"));
     if (srv && srv.updated && srv.updated >= localUpdated) {
+      // Voice IDs set on this device before they were shared are kept and sent to the server.
+      const localVoices = store.get("eleven_voices", {});
+      const srvVoices = srv.eleven_voices && typeof srv.eleven_voices === "object" ? srv.eleven_voices : {};
+      const keepVoices = Object.keys(srvVoices).length === 0 && Object.keys(localVoices).length > 0;
       syncPaused = true;
-      for (const k of SYNC_KEYS) { if (srv[k] !== undefined) store.set(k, srv[k]); else store.del(k); }
+      for (const k of SYNC_KEYS) {
+        if (k === "eleven_voices" && keepVoices) continue;
+        if (srv[k] !== undefined) store.set(k, srv[k]); else store.del(k);
+      }
       syncPaused = false;
       localStorage.setItem("pc_mem_updated", String(srv.updated));
-    } else if (hasLocal) {
+      if (keepVoices) { localStorage.setItem("pc_mem_updated", String(Date.now())); await pushMemory(); }
+    } else if (hasLocal || Object.keys(store.get("eleven_voices", {})).length) {
       if (!localUpdated) localStorage.setItem("pc_mem_updated", String(Date.now()));
       await pushMemory();                    // first sign-in: this device's progress goes to the server
     }
@@ -1410,7 +1420,7 @@ function applyServerUI() {
   const s = store.get("session", null) || {};
   $("keyPanel").style.display = "none";
   $("elevenKey").style.display = "none";
-  $("elevenText").textContent = "Teachers' custom ElevenLabs voices are set up on the classroom server. You can change a teacher's voice ID here for this device.";
+  $("elevenText").textContent = "The ElevenLabs key is kept on the classroom server. Voice IDs you set here are shared: every signed-in device uses the same voice for each teacher.";
   $("accountPanel").style.display = "block";
   $("accountText").textContent = `Signed in as ${s.email || ""}${s.admin ? " (admin)" : ""}.`;
   $("bookHelp").textContent = s.admin
