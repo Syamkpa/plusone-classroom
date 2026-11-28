@@ -1312,7 +1312,12 @@ async function api(path, opts = {}) {
   const r = await fetch(apiUrl(path), Object.assign({}, opts, {
     headers: Object.assign({}, opts.headers || {}, { "Authorization": "Bearer " + (s ? s.token : "") })
   }));
-  if (r.status === 401) signedOut("Your sign-in has ended. Please sign in again.");
+  if (r.status === 401) {
+    // Only the classroom server's own answer means the sign-in ended. A 401 passed on from
+    // Claude or ElevenLabs (for example a wrong API key on the server) must not sign anyone out.
+    const d = await r.clone().json().catch(() => ({}));
+    if (d && (d.code === "auth" || d.error === "Please sign in again.")) signedOut("Your sign-in has ended. Please sign in again.");
+  }
   return r;
 }
 async function pushMemory() {
@@ -1339,10 +1344,17 @@ async function syncFromServer() {          // the newest copy wins: server or th
   } catch (e) { syncPaused = false; console.warn("memory sync failed", e); }
 }
 async function booksFromServer(force) {
-  if (BOOKS && !force) return;
+  // Every signed-in device takes the textbooks the admin uploaded. It checks again once a day,
+  // so a new upload reaches everyone without doing anything on their devices.
+  const today = localDate(new Date());
+  if (BOOKS && !force && store.get("books_checked", "") === today) return;
   try {
     const r = await api("/books");
-    if (r.ok) { const d = await r.json(); if (d.format === "plusone-books-v1") { await idb.set("books", d); BOOKS = d; } }
+    if (r.ok) {
+      const d = await r.json();
+      if (d.format === "plusone-books-v1") { await idb.set("books", d); BOOKS = d; }
+      store.set("books_checked", today);
+    }
   } catch (e) { console.warn("books not downloaded", e); }
 }
 function loadGoogle() {
@@ -1425,7 +1437,7 @@ $("loadBooks").onchange = async e => {
       const r = await api("/books", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(d) });
       if (!r.ok) { const x = await r.json().catch(() => ({})); $("bookStatus").textContent = "⚠️ " + (x.error || "Upload failed."); return; }
     }
-    await idb.set("books", d); BOOKS = d; refreshBooks(); alertBox("Textbooks loaded.");
+    await idb.set("books", d); BOOKS = d; store.set("books_checked", localDate(new Date())); refreshBooks(); alertBox("Textbooks loaded.");
   } catch (err) { $("bookStatus").textContent = "⚠️ That file is not the Plus One book pack."; }
   if (SERVER && BOOKS) alertBox("Textbooks uploaded. Every signed-in device gets them automatically.");
   e.target.value = "";

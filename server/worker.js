@@ -48,7 +48,7 @@ export default {
       if (path === "/auth" && req.method === "POST") return await signIn(req, env, json);
 
       const user = await readSession(req, env);
-      if (!user) return json({ error: "Please sign in again." }, 401);
+      if (!user) return json({ error: "Please sign in again.", code: "auth" }, 401);
 
       if (path === "/me") return json({ email: user.email, admin: isAdmin(env, user.email) });
       if (path === "/claude" && req.method === "POST") return await claude(req, env, cors, json);
@@ -143,6 +143,8 @@ async function claude(req, env, cors, json) {
     headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
     body: JSON.stringify(body)
   });
+  if (r.status === 401 || r.status === 403)
+    return json({ error: { message: "The Claude API key on the server was refused. Check ANTHROPIC_API_KEY in Cloudflare." } }, 502);
   return new Response(r.body, { status: r.status, headers: { ...cors, "content-type": "application/json" } });
 }
 
@@ -156,5 +158,9 @@ async function tts(req, env, cors, json) {
     headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "content-type": "application/json", "accept": "audio/mpeg" },
     body: JSON.stringify({ text: String(b.text || "").slice(0, 5000), model_id: b.model_id || "eleven_multilingual_v2", voice_settings: b.voice_settings })
   });
+  if (!r.ok) {
+    let detail = ""; try { const j = await r.json(); detail = (j.detail && (j.detail.message || j.detail.status)) || ""; } catch {}
+    return json({ detail: { message: `ElevenLabs refused the request (${r.status}${detail ? ": " + detail : ""}). Check ELEVENLABS_API_KEY in Cloudflare.` } }, 502);
+  }
   return new Response(r.body, { status: r.status, headers: { ...cors, "content-type": r.headers.get("content-type") || "audio/mpeg" } });
 }
